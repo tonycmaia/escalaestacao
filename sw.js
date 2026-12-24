@@ -1,4 +1,4 @@
-const CACHE = "escala-estacao-v2.0.0";
+const CACHE = "escala-estacao-v2.0.1";
 const ASSETS = ["./", "index.html", "config.js", "app.js", "style.css", "manifest.json",
   "352401712_1005867357243527_3584881947950458227_n.png", "qr.svg", "escala.html", "saldodefolgas.html", "configuracoes.html"];
 self.addEventListener("install", e => {

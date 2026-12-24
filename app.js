@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.0.1";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -188,10 +188,22 @@ async function fetchHolidays(year) {
   return holidays[year];
 }
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+function updateTodayButton() {
+  const btn = $("#today-btn");
+  if (!btn) return;
+  const now = new Date();
+  const isCurrentMonth = viewMonth.y === now.getFullYear() && viewMonth.m === now.getMonth();
+  btn.disabled = isCurrentMonth;
+  btn.setAttribute("aria-disabled", String(isCurrentMonth));
+  btn.title = isCurrentMonth ? "Você já está no mês atual" : "Voltar para o dia atual";
+}
 async function renderCalendar() {
   const tip = $("#tip").value;
   const { y, m } = viewMonth;
-  $("#month-title").textContent = `${MONTHS[m]} ${y}`;
+  updateTodayButton();
+  const monthTitle = $("#month-title");
+  monthTitle.classList.add("notranslate"); monthTitle.setAttribute("translate", "no");
+  monthTitle.textContent = `${MONTHS[m]} ${y}`;
   const feriados = await fetchHolidays(y);
   const byDate = {}; feriados.forEach(f => byDate[f.date] = f.name);
   const firstDow = new Date(Date.UTC(y, m, 1)).getUTCDay();
@@ -215,8 +227,11 @@ async function renderCalendar() {
 /* ---------- Modal genérico ---------- */
 function openModal(title, bodyHtml) {
   lastFocus = document.activeElement;
-  $("#modal-title").textContent = title;
-  $("#modal-body").innerHTML = bodyHtml;
+  const titleEl = $("#modal-title"), bodyEl = $("#modal-body");
+  titleEl.classList.add("notranslate"); titleEl.setAttribute("translate", "no");
+  bodyEl.classList.add("notranslate"); bodyEl.setAttribute("translate", "no");
+  titleEl.textContent = title;
+  bodyEl.innerHTML = bodyHtml;
   $("#modal").classList.remove("hidden");
   const f = $("#modal-body button, #modal-body select, #modal-body input");
   if (f) f.focus();
@@ -466,6 +481,19 @@ function init() {
   };
   $("#prev-month").onclick = () => { viewMonth.m--; if (viewMonth.m < 0) { viewMonth.m = 11; viewMonth.y--; } renderCalendar(); };
   $("#next-month").onclick = () => { viewMonth.m++; if (viewMonth.m > 11) { viewMonth.m = 0; viewMonth.y++; } renderCalendar(); };
+  $("#today-btn").onclick = async () => {
+    const now = new Date();
+    viewMonth = { y: now.getFullYear(), m: now.getMonth() };
+    $("#date-input").value = todayStr(now);
+    await renderCalendar();
+    const todayCell = $("#days .day.today");
+    if (todayCell) {
+      const r = todayCell.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight)
+        todayCell.scrollIntoView({ behavior: "smooth", block: "center" });
+      todayCell.focus({ preventScroll: true });
+    }
+  };
   $("#days").onclick = e => { const b = e.target.closest("[data-date]"); if (b) openDayModal(b.dataset.date); };
   $("#btn-abono").onclick = openAbonoModal;
   $("#btn-tre").onclick = openTreModal;

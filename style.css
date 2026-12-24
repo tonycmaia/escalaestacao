@@ -94,3 +94,72 @@ summary{cursor:pointer;font-weight:700;min-height:32px}
   .app-header{padding:13px 14px}.header-title strong{font-size:1.08rem}
   .day{min-height:42px}.summary-grid{gap:8px}.toolbar{grid-template-columns:64px 1fr 64px}
 }
+
+/* Compatibilidade com telas/resoluções e centralização (2.0.1) */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{width:100%;min-height:100vh;min-height:100svh;min-height:100dvh;
+  padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+.wrapper{width:min(100%,550px);margin:auto}
+img,svg{max-width:100%}
+select,input[type=date],input[type=number]{width:100%;min-width:0}
+.consulta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.consulta label,.setting-label{min-width:0}
+.toolbar{grid-template-columns:64px minmax(0,1fr) 64px}
+.toolbar h1,.month-nav h2{min-width:0;overflow-wrap:anywhere}
+.month-nav{grid-template-columns:48px minmax(0,1fr) 48px}
+.weeks,.days{grid-template-columns:repeat(7,minmax(0,1fr))}
+.weeks li{min-width:0;overflow:hidden;white-space:nowrap;font-size:clamp(.72rem,3.4vw,.85rem)}
+.day{min-width:0;padding:0}
+.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.summary-card{min-width:0;overflow-wrap:anywhere}
+.summary-value{font-size:clamp(1.35rem,7vw,1.7rem)}
+.primary-btn{min-width:min(150px,100%)}
+.extrato-item{min-width:0}
+.item-info{overflow-wrap:anywhere}
+.badge{flex:none}
+.qr{width:min(180px,72vw);height:auto;aspect-ratio:1}
+.modal-overlay{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+.modal-content{width:min(100%,430px);max-height:calc(100vh - 24px);max-height:calc(100svh - 24px);max-height:calc(100dvh - 24px)}
+.toast{width:max-content;max-width:calc(100vw - 32px);bottom:max(24px,env(safe-area-inset-bottom))}
+@media(min-width:768px){
+  body{padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+  .view{padding:22px}.day{min-height:54px}.menu{padding-top:30px}
+}
+@media(max-width:480px){
+  body{padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+  .wrapper{border-radius:10px}.view{padding:13px}.consulta{gap:8px}
+  .toolbar{grid-template-columns:56px minmax(0,1fr) 56px}
+  .menu-btn{font-size:1.05rem;padding:10px}
+  .summary-card{padding:11px 8px}.extrato-item{gap:7px;padding:9px}
+  .badge{font-size:.72rem;padding:4px 7px}
+  html.font-grande .weeks li{font-size:.72rem}
+  html.font-grande .day{font-size:.95rem}
+}
+@media(max-width:380px){
+  .consulta{grid-template-columns:minmax(0,1fr)}
+  .toolbar{grid-template-columns:52px minmax(0,1fr) 52px}
+  .back-btn{font-size:.92rem}.toolbar h1{font-size:1.05rem}
+  .app-header{gap:9px;padding:12px}.logo{width:44px;height:44px}
+  .header-title strong{font-size:.98rem}.header-title span{font-size:.76rem}
+  .icon-btn{min-width:42px;min-height:42px}
+  .weeks li{font-size:.68rem}.day{min-height:40px;font-size:.95rem}
+  .actions-row{flex-direction:column}.primary-btn{width:100%}
+  .modal-body{padding:14px}.modal-actions{gap:8px}
+}
+@media(max-height:500px) and (min-width:481px){
+  body{padding:12px}.view{padding:14px}.menu{gap:12px;padding-top:16px}
+  .menu-btn{min-height:56px}.day{min-height:42px}
+}
+
+
+/* Botão Hoje na navegação do mês (2.0.1) */
+.month-nav{grid-template-columns:44px minmax(0,1fr) 44px auto;gap:6px}
+.month-nav .today-btn{min-width:64px;min-height:44px;padding:0 12px;border:2px solid var(--primary);border-radius:999px;background:var(--primary);color:#fff;font-size:.92rem;font-weight:700;line-height:1;white-space:nowrap;cursor:pointer}
+.month-nav .today-btn:hover:not(:disabled){filter:brightness(1.12)}
+.month-nav .today-btn:active:not(:disabled){transform:scale(.97)}
+.month-nav .today-btn:disabled{background:#eef3f8;border-color:var(--line);color:var(--muted);opacity:.55;cursor:default}
+@media(max-width:380px){
+  .month-nav{grid-template-columns:40px minmax(0,1fr) 40px auto;gap:4px}
+  .month-nav h2{font-size:1rem;line-height:1.15}
+  .month-nav .today-btn{min-width:58px;padding:0 8px;font-size:.88rem}
+}

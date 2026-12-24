@@ -1,42 +1,21 @@
-const CACHE_NAME = 'escala-estacao-v1';
-const ASSETS = [
-    '/escalaestacao/',
-    '/escalaestacao/index.html',
-    '/escalaestacao/escala.html',
-    '/escalaestacao/saldodefolgas.html',
-    '/escalaestacao/style.css',
-    '/escalaestacao/main.js',
-    '/escalaestacao/352401712_1005867357243527_3584881947950458227_n.png',
-    'https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200'
-];
-
-self.addEventListener('install', (e) => {
-    e.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS);
-        })
-    );
+const CACHE = "escala-estacao-v2.0.0";
+const ASSETS = ["./", "index.html", "config.js", "app.js", "style.css", "manifest.json",
+  "352401712_1005867357243527_3584881947950458227_n.png", "qr.svg", "escala.html", "saldodefolgas.html", "configuracoes.html"];
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
-
-self.addEventListener('fetch', (e) => {
-    e.respondWith(
-        caches.match(e.request).then((response) => {
-            return response || fetch(e.request);
-        })
-    );
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
 });
-
-self.addEventListener('activate', (e) => {
-    const cacheWhitelist = [CACHE_NAME];
-    e.waitUntil(
-        caches.keys().then((cacheNames) => {
-            return Promise.all(
-                cacheNames.map((cacheName) => {
-                    if (cacheWhitelist.indexOf(cacheName) === -1) {
-                        return caches.delete(cacheName);
-                    }
-                })
-            );
-        })
-    );
+self.addEventListener("fetch", e => {
+  if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  // Rede primeiro: nunca prender o usuário em versão antiga; cache é o plano offline.
+  e.respondWith(fetch(e.request).then(resp => {
+    const copy = resp.clone();
+    caches.open(CACHE).then(c => c.put(e.request, copy));
+    return resp;
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })
+    .then(hit => hit || caches.match("index.html"))));
 });

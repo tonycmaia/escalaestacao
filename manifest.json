@@ -1,11 +1,13 @@
 {
   "name": "Escala Estação",
-  "short_name": "Escala",
-  "description": "Aplicativo para gerenciar escalas de trabalho e folgas",
-  "start_url": "/escalaestacao/",
+  "short_name": "Estação",
+  "description": "Escala e saldo de folgas dos agentes de estação",
+  "lang": "pt-BR",
+  "start_url": ".",
+  "scope": ".",
   "display": "standalone",
-  "background_color": "#202020",
-  "theme_color": "#202020",
+  "background_color": "#3f66bb",
+  "theme_color": "#3f66bb",
   "icons": [
     {
       "src": "352401712_1005867357243527_3584881947950458227_n.png",

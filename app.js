@@ -1,0 +1,512 @@
+"use strict";
+/* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
+const APP_VERSION = "2.0.0";
+const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
+const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
+
+function parseDateStr(s) {
+  const p = String(s || "").split("-").map(Number);
+  return p.length === 3 && p.every(Number.isFinite) ? { y: p[0], m: p[1] - 1, d: p[2] } : null;
+}
+function dateStr(y, m, d) {
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+function todayStr(now = new Date()) { return dateStr(now.getFullYear(), now.getMonth(), now.getDate()); }
+function diffDays(a, b) { // b - a, em dias, sem fuso/DST
+  const A = parseDateStr(a), B = parseDateStr(b);
+  return Math.round((Date.UTC(B.y, B.m, B.d) - Date.UTC(A.y, A.m, A.d)) / 86400000);
+}
+function statusForDate(config, tipologia, ds) {
+  const pattern = config.patterns[tipologia] || config.patterns[config.tipologias[0].value];
+  const idx = ((diffDays(config.baseDate, ds) % pattern.length) + pattern.length) % pattern.length;
+  return pattern[idx] === "F" ? "Folga" : "Trabalha";
+}
+function fmt(n) {
+  const v = Math.round(Number(n || 0) * 2) / 2;
+  return Number.isInteger(v) ? String(v) : v.toFixed(1).replace(".", ",");
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
+function emptyState(area) {
+  return { version: 2, area, settings: { tipologia: null, fontSize: "normal", lastBackup: null }, entries: [] };
+}
+function usedAmount(state, creditId) {
+  return state.entries.filter(e => e.kind === "use" && e.creditId === creditId)
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+}
+function remaining(state, credit) { return Math.round((Number(credit.amount || 0) - usedAmount(state, credit.id)) * 2) / 2; }
+function balances(state) {
+  const b = { folgas: 0, tre: 0, abonos: 0, total: 0 };
+  for (const e of state.entries) {
+    if (e.kind !== "credit") continue;
+    const r = remaining(state, e);
+    if (e.type === "TRE") b.tre += r;
+    else if (e.type === "Abono") b.abonos += r;
+    else b.folgas += r;
+  }
+  b.total = b.folgas + b.tre + b.abonos;
+  return b;
+}
+function creditLabel(state, e) {
+  const rest = fmt(remaining(state, e));
+  if (e.type === "Abono") return `Abono ${e.year} — saldo ${rest}`;
+  if (e.type === "TRE") return `TRE ${e.year} — saldo ${rest}`;
+  const p = parseDateStr(e.date);
+  return `${e.type} de ${String(p.d).padStart(2, "0")}/${String(p.m + 1).padStart(2, "0")}/${p.y} — saldo ${rest}`;
+}
+function abonoWarnings(state, today = todayStr()) {
+  const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
+  const warnings = [];
+  for (const e of state.entries) {
+    if (e.kind !== "credit" || e.type !== "Abono" || remaining(state, e) <= 0) continue;
+    if (Number(e.year) === year && month === 12)
+      warnings.push(`⚠ Abono de ${e.year} perto de vencer (saldo ${fmt(remaining(state, e))}).`);
+    else if (Number(e.year) < year)
+      warnings.push(`⚠ Abono de ${e.year} (ano anterior, saldo ${fmt(remaining(state, e))}) — confirme se ainda pode utilizar.`);
+  }
+  return warnings;
+}
+function validateEntry(e) {
+  if (!e || typeof e !== "object" || !e.id || !CREDIT_TYPES.includes(e.type)) return false;
+  if (e.kind === "credit") {
+    if (!Number.isInteger(e.amount) || e.amount < 0) return false;
+    if ((e.type === "Abono" || e.type === "TRE") && !Number.isInteger(Number(e.year))) return false;
+    if (!["Abono", "TRE"].includes(e.type) && !parseDateStr(e.date)) return false;
+    return true;
+  }
+  if (e.kind === "use") {
+    if (!e.creditId || !parseDateStr(e.date)) return false;
+    if (e.type === "TRE") return e.amount === 1;
+    return e.amount === 1 || e.amount === 0.5;
+  }
+  return false;
+}
+function validateBackup(data, area) {
+  if (!data || data.app !== "escala" || data.version !== 2) return { ok: false, error: "Arquivo de backup inválido." };
+  if (data.area !== area) return { ok: false, error: "Este backup é de outra área e não pode ser importado aqui." };
+  const st = data.state;
+  if (!st || st.version !== 2 || st.area !== area || !Array.isArray(st.entries) || !st.settings)
+    return { ok: false, error: "Arquivo de backup inválido." };
+  if (!st.entries.every(validateEntry)) return { ok: false, error: "Backup com lançamentos inválidos." };
+  const credits = new Map(st.entries.filter(e => e.kind === "credit").map(e => [e.id, e]));
+  for (const e of st.entries) {
+    if (e.kind === "use") {
+      const c = credits.get(e.creditId);
+      if (!c || c.type !== e.type) return { ok: false, error: "Backup com utilização sem crédito correspondente." };
+    }
+  }
+  for (const c of credits.values()) if (remaining(st, c) < 0) return { ok: false, error: "Backup com saldo negativo." };
+  return { ok: true, state: st };
+}
+function migrateOld(old, area) {
+  const st = emptyState(area);
+  if (!Array.isArray(old)) return st;
+  const abonoUsedByYear = {};
+  for (const f of old) {
+    if (!f || !CREDIT_TYPES.includes(f.type)) continue;
+    if (f.type === "Abono") { // abonos antigos eram automáticos; usuário corrige a quantidade real
+      if (f.used) abonoUsedByYear[f.year] = (abonoUsedByYear[f.year] || 0) + 1;
+      continue;
+    }
+    const credit = { id: String(f.id || uid()), kind: "credit", type: f.type, amount: 1,
+      date: f.date || null, year: f.year ? Number(f.year) : null, createdAt: f.date || null, migrated: true };
+    st.entries.push(credit);
+    if (f.used) st.entries.push({ id: uid(), kind: "use", type: f.type, creditId: credit.id,
+      amount: 1, date: f.usedDate || f.date || todayStr(), createdAt: f.usedDate || null, migrated: true });
+  }
+  for (const [year, count] of Object.entries(abonoUsedByYear)) {
+    const credit = { id: uid(), kind: "credit", type: "Abono", amount: count, year: Number(year), date: null, migrated: true };
+    st.entries.push(credit);
+    for (let i = 0; i < count; i++)
+      st.entries.push({ id: uid(), kind: "use", type: "Abono", creditId: credit.id, amount: 1,
+        date: `${year}-01-01`, migrated: true });
+  }
+  return st;
+}
+function deleteEntry(state, id) {
+  const e = state.entries.find(x => x.id === id);
+  if (!e) return { ok: false, error: "Lançamento não encontrado." };
+  if (e.kind === "credit" && usedAmount(state, e.id) > 0)
+    return { ok: false, error: "Este crédito já foi utilizado. Apague primeiro a utilização no extrato." };
+  state.entries = state.entries.filter(x => x.id !== id);
+  return { ok: true };
+}
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { APP_VERSION, statusForDate, diffDays, fmt, emptyState, remaining, usedAmount,
+    balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
+}
+
+if (typeof window !== "undefined") {
+const CONFIG = window.ESCALA_CONFIG;
+const $ = s => document.querySelector(s);
+let state = loadState();
+let viewMonth = (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() }; })();
+let holidays = {}; let deferredInstall = null; let lastFocus = null;
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(CONFIG.storageKey);
+    if (raw) { const st = JSON.parse(raw); if (st && st.version === 2 && st.area === CONFIG.area) return st; }
+  } catch (e) { /* segue para migração/estado novo */ }
+  let st = emptyState(CONFIG.area);
+  if (CONFIG.migrateFromOldKey) {
+    try {
+      const old = JSON.parse(localStorage.getItem("saldoFolgas") || "null");
+      if (Array.isArray(old) && old.length) st = migrateOld(old, CONFIG.area);
+    } catch (e) { /* sem migração */ }
+  }
+  return st;
+}
+function saveState() { localStorage.setItem(CONFIG.storageKey, JSON.stringify(state)); }
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 3400);
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtDate(ds) { const p = parseDateStr(ds); return p ? `${String(p.d).padStart(2,"0")}/${String(p.m+1).padStart(2,"0")}/${p.y}` : ""; }
+
+function showView(name) {
+  for (const v of ["menu", "escala", "saldo", "config"])
+    $("#view-" + v).classList.toggle("hidden", v !== name);
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "escala") renderCalendar();
+  if (name === "saldo") renderSaldo();
+  if (name === "config") renderConfig();
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Calendário ---------- */
+async function fetchHolidays(year) {
+  if (holidays[year]) return holidays[year];
+  const cacheKey = CONFIG.storageKey + ":feriados:" + year;
+  try { const c = JSON.parse(localStorage.getItem(cacheKey) || "null"); if (Array.isArray(c)) { holidays[year] = c; return c; } } catch (e) {}
+  try {
+    const r = await fetch(`https://brasilapi.com.br/api/feriados/v1/${year}`);
+    if (!r.ok) throw new Error("api");
+    const data = await r.json();
+    holidays[year] = data; localStorage.setItem(cacheKey, JSON.stringify(data));
+  } catch (e) { holidays[year] = []; }
+  return holidays[year];
+}
+const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+async function renderCalendar() {
+  const tip = $("#tip").value;
+  const { y, m } = viewMonth;
+  $("#month-title").textContent = `${MONTHS[m]} ${y}`;
+  const feriados = await fetchHolidays(y);
+  const byDate = {}; feriados.forEach(f => byDate[f.date] = f.name);
+  const firstDow = new Date(Date.UTC(y, m, 1)).getUTCDay();
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const prevLast = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const today = todayStr();
+  let html = "";
+  for (let i = firstDow; i > 0; i--) html += `<button type="button" class="day inactive" disabled>${prevLast - i + 1}</button>`;
+  for (let d = 1; d <= lastDay; d++) {
+    const ds = dateStr(y, m, d);
+    const st = statusForDate(CONFIG, tip, ds);
+    const hol = byDate[ds];
+    html += `<button type="button" role="gridcell" class="day ${st === "Folga" ? "off" : "work"}${ds === today ? " today" : ""}"
+      data-date="${ds}" aria-label="${fmtDate(ds)}, ${st}${hol ? ", feriado: " + esc(hol) : ""}" title="${esc(hol || st)}">${d}${hol ? '<span class="holiday-dot"></span>' : ""}</button>`;
+  }
+  const total = firstDow + lastDay, rest = (7 - (total % 7)) % 7;
+  for (let d = 1; d <= rest; d++) html += `<button type="button" class="day inactive" disabled>${d}</button>`;
+  $("#days").innerHTML = html;
+}
+
+/* ---------- Modal genérico ---------- */
+function openModal(title, bodyHtml) {
+  lastFocus = document.activeElement;
+  $("#modal-title").textContent = title;
+  $("#modal-body").innerHTML = bodyHtml;
+  $("#modal").classList.remove("hidden");
+  const f = $("#modal-body button, #modal-body select, #modal-body input");
+  if (f) f.focus();
+}
+function closeModal() {
+  $("#modal").classList.add("hidden");
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+}
+function confirmModal(title, text, confirmLabel, onConfirm, danger) {
+  openModal(title, `<p>${esc(text)}</p><div class="modal-actions">
+    <button type="button" class="btn-cancel" id="m-cancel">Cancelar</button>
+    <button type="button" class="${danger ? "btn-danger" : "primary-btn"}" id="m-ok">${esc(confirmLabel)}</button></div>`);
+  $("#m-cancel").onclick = closeModal;
+  $("#m-ok").onclick = () => { closeModal(); onConfirm(); };
+}
+
+/* ---------- Adquirir / utilizar ---------- */
+function openDayModal(ds) {
+  const warnings = abonoWarnings(state);
+  openModal(fmtDate(ds), `
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="adquirir">Adquirir</button>
+      <button type="button" class="tab-btn" data-tab="utilizar">Utilizar</button>
+    </div>
+    <div id="tab-adquirir">
+      <p>Tipo de folga adquirida nesta data:</p>
+      <div class="radio-group">
+        ${["Feriado", "Ponto Facultativo", "Folga"].map(t =>
+          `<label class="radio-label"><input type="radio" name="acq-type" value="${t}"> ${t}</label>`).join("")}
+      </div>
+      <div class="modal-actions"><button type="button" class="primary-btn" id="save-acq">Salvar aquisição</button></div>
+    </div>
+    <div id="tab-utilizar" class="hidden">
+      ${warnings.length ? `<div class="warning">${warnings.map(esc).join("<br>")}</div>` : ""}
+      <label class="form-label" for="use-credit">Qual saldo utilizar?</label>
+      <select id="use-credit"></select>
+      <div class="radio-group" id="use-amount">
+        <label class="radio-label"><input type="radio" name="use-amt" value="1" checked> Integral (1)</label>
+        <label class="radio-label" id="half-label"><input type="radio" name="use-amt" value="0.5"> Meio (0,5)</label>
+      </div>
+      <div class="modal-actions"><button type="button" class="primary-btn" id="save-use">Salvar utilização</button></div>
+    </div>`);
+  document.querySelectorAll(".tab-btn").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x === b));
+    $("#tab-adquirir").classList.toggle("hidden", b.dataset.tab !== "adquirir");
+    $("#tab-utilizar").classList.toggle("hidden", b.dataset.tab !== "utilizar");
+  });
+  const sel = $("#use-credit");
+  const available = state.entries.filter(e => e.kind === "credit" && remaining(state, e) > 0);
+  sel.innerHTML = available.length
+    ? available.map(e => `<option value="${e.id}">${esc(creditLabel(state, e))}${e.type === "Abono" && abonoWarnings(state).some(w => w.includes(String(e.year))) ? " ⚠" : ""}</option>`).join("")
+    : `<option value="">Nenhum saldo disponível</option>`;
+  const syncAmount = () => {
+    const c = state.entries.find(e => e.id === sel.value);
+    const canHalf = c && HALF_TYPES.includes(c.type) && remaining(state, c) >= 1;
+    $("#half-label").classList.toggle("hidden", !canHalf);
+    if (!canHalf) document.querySelector('input[name="use-amt"][value="1"]').checked = true;
+    if (c && remaining(state, c) === 0.5)
+      document.querySelector('input[name="use-amt"][value="0.5"]').checked = true;
+  };
+  sel.onchange = syncAmount; syncAmount();
+  $("#save-acq").onclick = () => {
+    const type = document.querySelector('input[name="acq-type"]:checked')?.value;
+    if (!type) return toast("Selecione o tipo de folga.");
+    const existing = state.entries.find(e => e.kind === "credit" && e.date === ds && HALF_TYPES.includes(e.type) && e.type !== "Abono");
+    if (existing && usedAmount(state, existing.id) > 0)
+      return toast("Já há lançamento utilizado nesta data. Apague a utilização no extrato primeiro.");
+    if (existing) existing.type = type;
+    else state.entries.push({ id: uid(), kind: "credit", type, amount: 1, date: ds, createdAt: todayStr() });
+    saveState(); closeModal(); toast(`${type} salva para ${fmtDate(ds)}.`);
+  };
+  $("#save-use").onclick = () => {
+    const c = state.entries.find(e => e.id === sel.value);
+    if (!c) return toast("Nenhum saldo disponível para utilizar.");
+    let amount = Number(document.querySelector('input[name="use-amt"]:checked').value);
+    if (c.type === "TRE") amount = 1;
+    if (amount > remaining(state, c)) return toast("Saldo insuficiente neste lançamento.");
+    state.entries.push({ id: uid(), kind: "use", type: c.type, creditId: c.id, amount, date: ds, createdAt: todayStr() });
+    saveState(); closeModal(); toast(`Utilização de ${fmt(amount)} salva em ${fmtDate(ds)}.`);
+  };
+}
+
+/* ---------- Saldo / extrato ---------- */
+function entryTitle(e) {
+  if (e.kind === "use") return `Utilização — ${e.type} (${fmt(e.amount)})`;
+  if (e.type === "Abono") return `Abono ${e.year} (${fmt(e.amount)})`;
+  if (e.type === "TRE") return `TRE ${e.year} (${fmt(e.amount)})`;
+  return `${e.type} adquirida (${fmt(e.amount)})`;
+}
+function entrySub(e) {
+  if (e.kind === "use") {
+    const c = state.entries.find(x => x.id === e.creditId);
+    return `Utilizada em ${fmtDate(e.date)}${c ? " · " + creditLabel(state, c) : ""}`;
+  }
+  if (e.type === "Abono" || e.type === "TRE") return `Saldo restante: ${fmt(remaining(state, e))}`;
+  return `Adquirida em ${fmtDate(e.date)} · saldo restante: ${fmt(remaining(state, e))}`;
+}
+function renderSaldo() {
+  const b = balances(state);
+  $("#bal-folgas").textContent = fmt(b.folgas);
+  $("#bal-tre").textContent = fmt(b.tre);
+  $("#bal-abonos").textContent = fmt(b.abonos);
+  $("#bal-total").textContent = fmt(b.total);
+  const w = abonoWarnings(state);
+  const warn = $("#abono-warning");
+  warn.classList.toggle("hidden", !w.length);
+  warn.innerHTML = w.map(esc).join("<br>");
+  const sorted = [...state.entries].sort((a, b2) =>
+    String(b2.date || b2.year || "").localeCompare(String(a.date || a.year || "")) ||
+    String(b2.createdAt || "").localeCompare(String(a.createdAt || "")));
+  $("#extrato").innerHTML = sorted.length ? sorted.map(e => {
+    let badge;
+    if (e.kind === "use") badge = `<span class="badge used">Utilizada</span>`;
+    else if (remaining(state, e) === 0) badge = `<span class="badge used">Esgotada</span>`;
+    else if (usedAmount(state, e.id) > 0) badge = `<span class="badge partial">Parcial</span>`;
+    else badge = `<span class="badge">Disponível</span>`;
+    return `<li class="extrato-item ${e.kind === "use" ? "use" : ""}">
+      <div class="item-info"><strong>${esc(entryTitle(e))}</strong><span>${esc(entrySub(e))}</span></div>
+      ${badge}
+      <button type="button" class="delete-btn" data-del="${e.id}" aria-label="Apagar lançamento ${esc(entryTitle(e))}" title="Apagar este lançamento">🗑️</button>
+    </li>`;
+  }).join("") : `<li class="empty-state">Nenhuma movimentação ainda.<br>Toque em um dia da escala para adquirir folga.</li>`;
+  document.querySelectorAll("[data-del]").forEach(btn => btn.onclick = () => {
+    const e = state.entries.find(x => x.id === btn.dataset.del);
+    confirmModal("Apagar lançamento",
+      `Apagar somente este lançamento?\n${entryTitle(e)} — ${entrySub(e)}`,
+      "Apagar", () => {
+        const r = deleteEntry(state, e.id);
+        if (!r.ok) return toast(r.error);
+        saveState(); renderSaldo(); toast("Lançamento apagado. Saldo recalculado.");
+      }, true);
+  });
+}
+function openAbonoModal() {
+  const year = new Date().getFullYear();
+  openModal("Cadastrar abonos do ano", `
+    <label class="form-label" for="abono-year">Ano</label>
+    <input type="number" id="abono-year" min="2000" max="2100" value="${year}">
+    <label class="form-label" for="abono-qty">Quantidade real recebida</label>
+    <input type="number" id="abono-qty" min="0" max="30" step="1" value="">
+    <p class="hint left">Normalmente são 5, mas cadastre somente a quantidade que a pessoa realmente tem. Se já houver cadastro neste ano, ele será corrigido sem duplicar.</p>
+    <div class="modal-actions"><button type="button" class="btn-cancel" id="m-cancel">Cancelar</button>
+    <button type="button" class="primary-btn" id="save-abono">Salvar</button></div>`);
+  const yearInput = $("#abono-year"), qtyInput = $("#abono-qty");
+  const sync = () => {
+    const c = state.entries.find(e => e.kind === "credit" && e.type === "Abono" && Number(e.year) === Number(yearInput.value));
+    qtyInput.value = c ? c.amount : "";
+  };
+  yearInput.onchange = sync; sync();
+  $("#m-cancel").onclick = closeModal;
+  $("#save-abono").onclick = () => {
+    const y = Number(yearInput.value), q = Number(qtyInput.value);
+    if (!Number.isInteger(y) || !Number.isInteger(q) || q < 0) return toast("Informe ano e quantidade inteira válida.");
+    const c = state.entries.find(e => e.kind === "credit" && e.type === "Abono" && Number(e.year) === y);
+    if (c && q < usedAmount(state, c.id)) return toast("Quantidade menor que o já utilizado neste ano.");
+    if (c) c.amount = q;
+    else if (q > 0) state.entries.push({ id: uid(), kind: "credit", type: "Abono", amount: q, year: y, date: null, createdAt: todayStr() });
+    saveState(); closeModal(); renderSaldo(); toast(`Abonos de ${y} salvos: ${q}.`);
+  };
+}
+function openTreModal() {
+  const year = new Date().getFullYear();
+  openModal("Adicionar folgas TRE", `
+    <label class="form-label" for="tre-year">Ano de aquisição</label>
+    <input type="number" id="tre-year" min="2000" max="2100" value="${year}">
+    <label class="form-label" for="tre-qty">Quantidade (somente inteira)</label>
+    <input type="number" id="tre-qty" min="1" max="100" step="1" value="1">
+    <div class="modal-actions"><button type="button" class="btn-cancel" id="m-cancel">Cancelar</button>
+    <button type="button" class="primary-btn" id="save-tre">Salvar</button></div>`);
+  $("#m-cancel").onclick = closeModal;
+  $("#save-tre").onclick = () => {
+    const y = Number($("#tre-year").value), q = Number($("#tre-qty").value);
+    if (!Number.isInteger(y) || !Number.isInteger(q) || q <= 0) return toast("Informe ano e quantidade inteira válida.");
+    state.entries.push({ id: uid(), kind: "credit", type: "TRE", amount: q, year: y, date: null, createdAt: todayStr() });
+    saveState(); closeModal(); renderSaldo(); toast(`${q} folga(s) TRE de ${y} adicionada(s).`);
+  };
+}
+
+/* ---------- Configurações ---------- */
+function renderConfig() {
+  $("#public-url").textContent = CONFIG.publicUrl;
+  $("#last-backup").textContent = "Último backup: " +
+    (state.settings.lastBackup ? fmtDate(state.settings.lastBackup.slice(0, 10)) : "nunca");
+  $("#default-tip").value = state.settings.tipologia || CONFIG.tipologias[0].value;
+  $("#font-size").value = state.settings.fontSize || "normal";
+  $("#about-text").textContent = `${CONFIG.title} · versão ${APP_VERSION}. Dados salvos somente neste aparelho.`;
+  updateStorageStatus();
+}
+async function updateStorageStatus() {
+  const el = $("#storage-status");
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      const persisted = await navigator.storage.persisted();
+      el.textContent = persisted
+        ? "Armazenamento persistente ativado pelo navegador."
+        : "O navegador ainda não garantiu armazenamento persistente. Faça backup com frequência.";
+    }
+  } catch (e) { el.textContent = ""; }
+}
+async function requestPersist() {
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
+}
+function exportBackup() {
+  const data = { app: "escala", area: CONFIG.area, version: 2, exportedAt: new Date().toISOString(), state };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `backup-escala-${CONFIG.area}-${todayStr()}.json`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  state.settings.lastBackup = new Date().toISOString(); saveState(); renderConfig();
+  toast("Backup exportado.");
+}
+async function importBackup(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch (e) { return toast("Arquivo de backup inválido."); }
+  const r = validateBackup(data, CONFIG.area);
+  if (!r.ok) return toast(r.error);
+  const credits = r.state.entries.filter(e => e.kind === "credit").length;
+  const uses = r.state.entries.filter(e => e.kind === "use").length;
+  confirmModal("Importar backup",
+    `Backup de ${data.exportedAt ? fmtDate(data.exportedAt.slice(0, 10)) : "data desconhecida"} com ${credits} crédito(s) e ${uses} utilização(ões). Ele substituirá os dados atuais deste aparelho. Continuar?`,
+    "Substituir dados", () => {
+      state = r.state; saveState(); applySettings(); renderConfig(); toast("Backup importado.");
+    }, true);
+}
+function applySettings() {
+  document.documentElement.classList.toggle("font-grande", state.settings.fontSize === "grande");
+  const tip = state.settings.tipologia || CONFIG.tipologias[0].value;
+  $("#tip").value = tip; $("#default-tip").value = tip;
+}
+
+/* ---------- Inicialização ---------- */
+function init() {
+  document.title = CONFIG.title;
+  $("#area-title").textContent = CONFIG.title.toUpperCase();
+  const tipOptions = CONFIG.tipologias.map(t => `<option value="${t.value}">${t.label}</option>`).join("");
+  $("#tip").innerHTML = tipOptions; $("#default-tip").innerHTML = tipOptions;
+  if (!state.settings.tipologia) state.settings.tipologia = CONFIG.tipologias[0].value;
+  applySettings(); saveState();
+  document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => showView(b.dataset.go));
+  $("#btn-settings").onclick = () => showView("config");
+  $("#tip").onchange = e => { state.settings.tipologia = e.target.value; saveState(); renderCalendar(); };
+  $("#date-input").onchange = e => {
+    const p = parseDateStr(e.target.value); if (!p) return;
+    viewMonth = { y: p.y, m: p.m }; renderCalendar();
+  };
+  $("#prev-month").onclick = () => { viewMonth.m--; if (viewMonth.m < 0) { viewMonth.m = 11; viewMonth.y--; } renderCalendar(); };
+  $("#next-month").onclick = () => { viewMonth.m++; if (viewMonth.m > 11) { viewMonth.m = 0; viewMonth.y++; } renderCalendar(); };
+  $("#days").onclick = e => { const b = e.target.closest("[data-date]"); if (b) openDayModal(b.dataset.date); };
+  $("#btn-abono").onclick = openAbonoModal;
+  $("#btn-tre").onclick = openTreModal;
+  $("#modal-close").onclick = closeModal;
+  $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+  $("#default-tip").onchange = e => { state.settings.tipologia = e.target.value; saveState(); applySettings(); toast("Tipologia padrão salva."); };
+  $("#font-size").onchange = e => { state.settings.fontSize = e.target.value; saveState(); applySettings(); };
+  $("#btn-export").onclick = exportBackup;
+  $("#btn-import").onclick = () => $("#import-file").click();
+  $("#import-file").onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
+  $("#btn-share").onclick = async () => {
+    const shareData = { title: CONFIG.title, text: `Instale o aplicativo ${CONFIG.title}:`, url: CONFIG.publicUrl };
+    try { if (navigator.share) await navigator.share(shareData); else throw new Error("sem share"); }
+    catch (e) { copyLink(); }
+  };
+  $("#btn-copy-link").onclick = copyLink;
+  $("#btn-install").onclick = async () => {
+    if (deferredInstall) { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; return; }
+    const help = $("#install-help"); help.classList.remove("hidden");
+    help.textContent = /iphone|ipad|ipod/i.test(navigator.userAgent)
+      ? "No iPhone/iPad: toque em Compartilhar no Safari e depois em “Adicionar à Tela de Início”."
+      : "No Android/Chrome: toque nos três pontinhos do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”. Se já estiver instalado, abra pelo ícone na tela inicial.";
+  };
+  $("#btn-update").onclick = async () => {
+    if (!("serviceWorker" in navigator)) return toast("Atualização automática não disponível neste navegador.");
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return toast("Aplicativo ainda não registrado para uso offline.");
+    await reg.update();
+    toast(reg.waiting || reg.installing ? "Nova versão encontrada. Feche e abra o aplicativo." : "Você já está na versão mais recente.");
+  };
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
+  requestPersist();
+  if ("serviceWorker" in navigator)
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  const initial = (location.hash || "#menu").slice(1);
+  showView(["menu", "escala", "saldo", "config"].includes(initial) ? initial : "menu");
+}
+async function copyLink() {
+  try { await navigator.clipboard.writeText(CONFIG.publicUrl); toast("Link copiado."); }
+  catch (e) { toast(CONFIG.publicUrl); }
+}
+document.addEventListener("DOMContentLoaded", init);
+}

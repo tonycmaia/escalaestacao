@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.2.2";
+const APP_VERSION = "2.2.3";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -535,7 +535,7 @@ function syncSelectionUI() {
   $("#header-subtitle").textContent = selectionLabel(state, CONFIG, sel);
 }
 function agentLabel(m2) {
-  return m2.matricula ? `${m2.name} — ${m2.matricula}` : m2.name;
+  return m2.name; /* matrícula é controle interno: só no cadastro/posto, não no modal do dia */
 }
 function folgaStatusHtml(ds) {
   const lines = [];
@@ -1004,7 +1004,7 @@ function openPostoModal(postoId) {
     <label class="form-label" for="agent-name">Nome</label>
     <input type="text" id="agent-name" autocomplete="off" placeholder="Nome do agente">
     <label class="form-label" for="agent-matricula">Matrícula</label>
-    <input type="text" id="agent-matricula" autocomplete="off" inputmode="numeric" placeholder="Matrícula">
+    <input type="text" id="agent-matricula" autocomplete="off" autocapitalize="characters" placeholder="Ex.: 1950-X">
     <label class="form-label" for="agent-tipologia">Tipologia</label>
     <select id="agent-tipologia">${CONFIG.tipologias.map(t =>
       `<option value="${t.value}">${esc(t.label)}</option>`).join("")}</select>
@@ -1080,7 +1080,7 @@ function openAgentEditModal(id) {
     <label class="form-label" for="edit-name">Nome</label>
     <input type="text" id="edit-name" value="${esc(m2.name)}" autocomplete="off">
     <label class="form-label" for="edit-matricula">Matrícula</label>
-    <input type="text" id="edit-matricula" value="${esc(m2.matricula || "")}" autocomplete="off" inputmode="numeric">
+    <input type="text" id="edit-matricula" value="${esc(m2.matricula || "")}" autocomplete="off" autocapitalize="characters" placeholder="Ex.: 1950-X">
     <label class="form-label" for="edit-posto">Posto de trabalho</label>
     <select id="edit-posto">${state.postos.map(p =>
       `<option value="${p.id}"${p.id === m2.postoId ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>

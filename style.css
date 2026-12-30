@@ -245,3 +245,61 @@ input[type=search],input[type=text]{min-height:44px;border:1px solid var(--line)
 .posto-chip:active{transform:scale(.97)}
 .modal-posto{text-align:center;font-weight:800;font-size:1.25rem;color:var(--primary-dark);margin:2px 0 6px;overflow-wrap:anywhere}
 .posto-admin{margin-top:12px}
+
+/* Tela cheia sem scroll: app cabe numa tela só (listas longas rolam por dentro) */
+html,body{height:100%;height:100dvh;overflow:hidden}
+body{padding:0}
+.wrapper{height:100%;height:100dvh;width:min(100%,550px);border-radius:0;display:flex;flex-direction:column;margin:0 auto}
+.app-header{flex:none;padding:10px 14px}
+.logo{width:42px;height:42px}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding:12px 14px}
+.view.hidden{display:none!important}
+.toolbar{flex:none;margin-bottom:8px}
+.menu{flex:1;justify-content:center;gap:14px;padding:10px 4px}
+.menu-btn{min-height:0;flex:1;max-height:84px}
+#view-menu .hint{flex:none}
+.consulta{flex:none;gap:8px;margin-bottom:4px}
+.consulta label{gap:3px;font-size:.92rem}
+select,input[type=date],input[type=number],input[type=text],input[type=search]{min-height:42px}
+.month-nav{flex:none;margin:4px 0}
+.month-nav button{min-height:40px}
+.weeks{flex:none;padding:6px 0}
+.days{flex:1;min-height:0;grid-auto-rows:1fr}
+.day{min-height:0}
+.legend{flex:none;gap:6px 10px;margin-top:8px;font-size:.76rem}
+.legend .sw{width:12px;height:12px}
+#view-escala .hint{flex:none;margin-top:6px;font-size:.78rem}
+.summary-grid{flex:none;margin-bottom:10px}
+.summary-card{padding:10px 8px}
+.actions-row{flex:none}
+.section-title{flex:none;margin:10px 0 8px}
+#extrato,#vacation-list{flex:1;min-height:0;overflow-y:auto}
+#view-ferias .primary-btn.full{flex:none}
+.settings{flex:1;min-height:0;overflow-y:auto;padding-bottom:8px}
+.settings h2{margin:16px 0 6px}
+.qr{width:min(150px,55vw);margin:10px auto 2px}
+.modal-content{max-height:calc(100dvh - 20px)}
+.modal-symbol img{width:84px}
+@media(max-height:700px){
+  .app-header{padding:7px 12px}.logo{width:36px;height:36px}
+  .header-title strong{font-size:1rem}.header-title span{font-size:.74rem}
+  .view{padding:9px 12px}
+  .toolbar{margin-bottom:5px}.back-btn{min-height:38px}
+  .consulta label{font-size:.85rem}
+  select,input[type=date]{min-height:38px;padding:5px 8px}
+  .month-nav h2{font-size:1rem}.month-nav button{min-height:36px}
+  .weeks{padding:4px 0}
+  .legend{font-size:.68rem;gap:4px 8px;margin-top:6px}
+  #view-escala .hint{display:none}
+  .menu{gap:10px}.menu-btn{font-size:1.02rem}
+  .summary-value{font-size:1.25rem}.summary-card{padding:7px 6px}
+  .qr{width:min(120px,45vw)}
+  .settings h2{margin:12px 0 5px}
+  .hint.left{margin:4px 0 8px}
+}
+@media(max-height:560px){
+  .legend{display:none}
+  .consulta-date{display:none}
+  .app-header{padding:5px 10px}.logo{width:30px;height:30px}
+}

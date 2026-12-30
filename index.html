@@ -25,6 +25,8 @@
       <nav class="menu" aria-label="Menu principal">
         <button class="menu-btn" type="button" data-go="escala">ESCALA</button>
         <button class="menu-btn" type="button" data-go="saldo">SALDO DE FOLGAS</button>
+        <button class="menu-btn" type="button" data-go="ferias">FÉRIAS</button>
+        <button class="menu-btn" type="button" data-go="observacoes">OBSERVAÇÕES</button>
         <button class="menu-btn secondary" type="button" data-go="config">CONFIGURAÇÕES</button>
       </nav>
       <p class="hint">Dados salvos somente neste aparelho, sem conta.</p>
@@ -82,6 +84,30 @@
       <ul id="extrato" class="extrato-list notranslate" translate="no"></ul>
     </section>
 
+    <section id="view-ferias" class="view hidden">
+      <div class="toolbar">
+        <button class="back-btn" type="button" data-go="menu">‹ Menu</button>
+        <h1>Férias</h1><span></span>
+      </div>
+      <p class="hint left">Cadastre por período aquisitivo, em um ou dois períodos (ex.: 10 + 10, 20 + 10, 18 + 12). No calendário, os dias de férias ficam dentro de uma caixa amarela.</p>
+      <button id="btn-vacation-add" class="primary-btn full" type="button">+ Adicionar férias</button>
+      <ul id="vacation-list" class="extrato-list notranslate" translate="no"></ul>
+    </section>
+
+    <section id="view-observacoes" class="view hidden">
+      <div class="toolbar">
+        <button class="back-btn" type="button" data-go="menu">‹ Menu</button>
+        <h1>Observações</h1><span></span>
+      </div>
+      <label class="setting-label" for="obs-search">Buscar nas observações
+        <input type="search" id="obs-search" autocomplete="off" placeholder="Palavra...">
+      </label>
+      <label class="setting-label" for="obs-month-filter">Mês
+        <select id="obs-month-filter"><option value="">Todos os meses</option></select>
+      </label>
+      <ul id="obs-list" class="obs-list notranslate" translate="no"></ul>
+    </section>
+
     <section id="view-config" class="view hidden">
       <div class="toolbar">
         <button class="back-btn" type="button" data-go="menu">‹ Menu</button>
@@ -108,17 +134,6 @@
           <input type="file" id="import-file" accept="application/json,.json" class="hidden" aria-label="Arquivo de backup">
         </div>
 
-        <h2>Minhas férias</h2>
-        <p class="hint left">Cadastre o período: no calendário, os dias de férias ficam dentro de uma caixa amarela.</p>
-        <label class="setting-label" for="vacation-start">Início das férias
-          <input type="date" id="vacation-start">
-        </label>
-        <label class="setting-label" for="vacation-end">Fim das férias
-          <input type="date" id="vacation-end">
-        </label>
-        <button id="btn-vacation-add" class="primary-btn full" type="button">Cadastrar férias</button>
-        <ul id="vacation-list" class="extrato-list notranslate" translate="no"></ul>
-
         <h2>Preferências</h2>
         <label class="setting-label" for="default-tip">Minha tipologia padrão
           <select id="default-tip"></select>
@@ -136,7 +151,7 @@
             <p>Toque em um dia do calendário para <strong>adquirir</strong> folga, feriado ou ponto facultativo, ou para <strong>utilizar</strong> um saldo escolhendo exatamente qual lançamento abater.</p>
             <p>Folga, feriado, ponto facultativo e abono podem ser utilizados de forma integral (1) ou pela metade (0,5). <strong>TRE é sempre inteiro</strong>, no cadastro e na utilização.</p>
             <p>Abonos não são concedidos automaticamente: cadastre a quantidade real recebida no ano. Em dezembro o aplicativo avisa se houver abono perto de vencer.</p>
-            <p>Toque em um dia para escrever uma <strong>observação</strong> daquele dia: dia com observação ganha um pontinho laranja no calendário. Cadastre suas <strong>férias</strong> em Configurações: o período fica dentro de uma caixa amarela, sem apagar a cor de trabalho/folga.</p>
+            <p>Toque em um dia para escrever uma <strong>observação</strong> daquele dia: dia com observação ganha um pontinho laranja no calendário. Cadastre suas <strong>férias</strong> no botão FÉRIAS da tela principal, por período aquisitivo e em até dois períodos: os dias ficam dentro de uma caixa amarela, sem apagar a cor de trabalho/folga. No botão OBSERVAÇÕES você lê todas as observações em ordem cronológica.</p>
             <p>A tela fica acesa enquanto o aplicativo estiver aberto, a partir do primeiro toque.</p>
             <p>Para corrigir um lançamento, apague somente ele no extrato e cadastre novamente.</p>
           </div>

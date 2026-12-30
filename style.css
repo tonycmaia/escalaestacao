@@ -200,3 +200,21 @@ input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:8px;
 .day-actions{display:flex;gap:10px;flex-wrap:wrap}
 .day-actions .primary-btn{flex:1;min-width:min(160px,100%)}
 .day-obs{margin-top:14px}
+
+/* Ajustes 2.1.1: modal do dia em tela cheia, telas Férias e Observações */
+.modal-overlay.fullscreen{padding:0;background:#fff}
+.modal-overlay.fullscreen .modal-content{width:100%;max-width:none;height:100vh;height:100svh;height:100dvh;max-height:none;border-radius:0;box-shadow:none;display:flex;flex-direction:column}
+.modal-overlay.fullscreen .modal-body{flex:1;overflow:auto;width:min(100%,550px);margin:0 auto}
+.modal-overlay.fullscreen .modal-symbol img{width:130px}
+.day-vacation-line{background:#fff6d6;border:1px solid #f0d060;color:#6b5600;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:700;text-align:center}
+.primary-btn.full{width:100%}
+#view-ferias .primary-btn.full{margin:6px 0 14px}
+.vac-period-title{margin:16px 0 2px;color:var(--primary-dark)}
+.vac-saldo{font-weight:700;color:var(--primary-dark);margin-top:14px}
+.modal-body input[type=date],.modal-body input[type=text]{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f9f9f9;font-size:1rem;color:var(--ink)}
+input[type=search],input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f9f9f9;font-size:1rem;color:var(--ink);width:100%}
+.obs-list{list-style:none;display:flex;flex-direction:column;gap:9px;margin-top:14px}
+.obs-month-title{font-size:1rem;color:var(--primary-dark);margin:12px 0 2px;list-style:none}
+.obs-item{width:100%;text-align:left;border:0;border-left:5px solid #e67e22;border-radius:7px;background:#fff8ec;padding:11px 12px;cursor:pointer;box-shadow:0 2px 5px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:3px;color:var(--ink)}
+.obs-item strong{font-size:.92rem;color:var(--primary-dark)}
+.obs-item span{line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap}

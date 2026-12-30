@@ -81,7 +81,7 @@ assert.strictEqual(oldOk.state.settings.inspetoria, null);
 
 let st2 = app.emptyState(config.area);
 st2.observations["2027-01-10"] = "Plantão trocado";
-st2.vacations.push({ id: "v1", start: "2027-01-01", end: "2027-01-10" });
+st2.vacations.push({ id: "v1", aquisitivo: 2026, periods: [{ start: "2027-01-01", days: 10 }, { start: "2027-07-01", days: 10 }] });
 st2.team.push({ id: "m1", name: "Fulano", inspetoria: "CLI", tipologia: "1" });
 st2.settings.inspetoria = "CLI";
 const newBackup = { app: "escala", area: config.area, version: 2, state: JSON.parse(JSON.stringify(st2)) };
@@ -97,10 +97,12 @@ const badObs = JSON.parse(JSON.stringify(newBackup)); badObs.state.observations 
 assert.strictEqual(app.validateBackup(badObs, config.area).ok, false);
 const dirty = app.normalizeState({ version: 2, area: config.area, settings: {}, entries: [],
   observations: { "2027-01-01": "ok", "lixo": "x", "2027-01-02": "  " },
-  vacations: [{ id: "v", start: "2027-02-10", end: "2027-02-01" }, { id: "v2", start: "2027-03-01", end: "2027-03-05" }],
+  vacations: [{ id: "v", start: "2027-02-10", end: "2027-02-01" }, { id: "v2", start: "2027-03-01", end: "2027-03-05" },
+    { id: "v3", aquisitivo: 2026, periods: [{ start: "2027-01-05", days: 18 }, { start: "2027-08-01", days: 12 }, { start: "2027-12-01", days: 5 }] },
+    { id: "v4", aquisitivo: 2027, periods: [{ start: "lixo", days: 10 }] }],
   team: [{ id: "a", name: "A", inspetoria: "CLI", tipologia: "2" }, { id: "b", name: "" }] }, config.area);
 assert.deepStrictEqual(Object.keys(dirty.observations), ["2027-01-01"]);
-assert.strictEqual(dirty.vacations.length, 1);
+assert.strictEqual(dirty.vacations.length, 2, "inválidas fora, antiga convertida, nova mantida");
 assert.strictEqual(dirty.team.length, 1);
 if (config.equipe) {
   const working = app.workingTipologias(config, "2026-12-24");
@@ -110,3 +112,25 @@ if (config.equipe) {
   assert.ok(day.every(g => working.includes(g.tipologia)));
 }
 console.log(`OK testes 2.1.0 ${config.area}: backup antigo/novo, férias, observação, equipe`);
+
+// 2.1.1: férias por período aquisitivo, até 2 períodos, conversão do modelo antigo
+assert.strictEqual(app.vacationDaysTotal(st2.vacations[0]), 20);
+assert.strictEqual(app.vacationPeriodEnd(st2.vacations[0].periods[0]), "2027-01-10");
+assert.strictEqual(app.addDays("2027-01-01", 9), "2027-01-10");
+assert.strictEqual(app.addDays("2026-12-28", 9), "2027-01-06");
+assert.ok(app.vacationOn(st2, "2027-07-10"), "2º período cobre o dia");
+assert.strictEqual(app.vacationOn(st2, "2027-07-11"), null);
+assert.strictEqual(app.vacationOn(st2, "2027-01-05").aquisitivo, 2026);
+const conv = app.normalizeVacation({ id: "old", start: "2027-02-01", end: "2027-02-20" });
+assert.deepStrictEqual(conv, { id: "old", aquisitivo: 2027, periods: [{ start: "2027-02-01", days: 20 }] });
+assert.strictEqual(app.normalizeVacation({ id: "x", start: "2027-02-20", end: "2027-02-01" }), null);
+assert.strictEqual(dirty.vacations.find(v => v.id === "v2").periods[0].days, 5, "antiga vira 5 dias");
+assert.strictEqual(dirty.vacations.find(v => v.id === "v3").periods.length, 2, "no máximo 2 períodos");
+// backup com modelo antigo de férias importa convertendo
+const oldVacBackup = { app: "escala", area: config.area, version: 2, state: {
+  version: 2, area: config.area, settings: {}, entries: [], observations: {}, team: [],
+  vacations: [{ id: "ov", start: "2027-01-01", end: "2027-01-10" }] } };
+const ovOk = app.validateBackup(oldVacBackup, config.area);
+assert.strictEqual(ovOk.ok, true);
+assert.deepStrictEqual(ovOk.state.vacations[0].periods, [{ start: "2027-01-01", days: 10 }]);
+console.log(`OK testes 2.1.1 ${config.area}: férias aquisitivo/2 períodos, conversão antiga`);

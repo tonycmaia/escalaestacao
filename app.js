@@ -309,8 +309,19 @@ function inspetoriaAtual() {
   const valid = CONFIG.inspetorias.map(i => i.value);
   return valid.includes(state.settings.inspetoria) ? state.settings.inspetoria : CONFIG.defaultInspetoria;
 }
+function folgaStatusHtml(ds) {
+  const lines = [];
+  for (const e of state.entries) {
+    if (e.kind === "credit" && e.date === ds && !["Abono", "TRE"].includes(e.type))
+      lines.push(`✅ ${esc(e.type)} adquirida neste dia — saldo ${fmt(remaining(state, e))}`);
+    if (e.kind === "use" && e.date === ds) {
+      const c = state.entries.find(x => x.id === e.creditId);
+      lines.push(`📌 Folga utilizada neste dia (${fmt(e.amount)}) — referente a ${esc(c ? creditLabel(state, c) : e.type)}`);
+    }
+  }
+  return lines.length ? `<div class="day-folga-status">${lines.map(l => `<p>${l}</p>`).join("")}</div>` : "";
+}
 function openDayModal(ds) {
-  const warnings = abonoWarnings(state);
   const insp = inspetoriaAtual();
   const inspLabel = insp ? (CONFIG.inspetorias.find(i => i.value === insp) || {}).label || insp : "";
   const vac = vacationOn(state, ds);
@@ -326,14 +337,44 @@ function openDayModal(ds) {
     ${CONFIG.equipe && CONFIG.simbolo ? `<div class="modal-symbol"><img src="${CONFIG.simbolo}" alt="Símbolo do CSO"></div>` : ""}
     ${CONFIG.equipe ? `<p class="modal-insp">${esc(inspLabel)} · ${fmtDate(ds)}${vac ? " · Férias" : ""}</p>` : (vac ? `<p class="modal-insp">${fmtDate(ds)} · Férias</p>` : "")}
     ${teamHtml}
-    <div class="day-obs">
+    ${folgaStatusHtml(ds)}
+    ${obsAtual ? `<p class="day-obs-text">📝 ${esc(obsAtual)}</p>` : ""}
+    <div class="day-actions">
+      <button type="button" class="primary-btn" id="obs-toggle">✏️ ${obsAtual ? "Editar observação" : "Inserir observação"}</button>
+      <button type="button" class="primary-btn" id="folga-open">Folga: adquirir/utilizar</button>
+    </div>
+    <div class="day-obs hidden" id="obs-editor">
       <label class="form-label" for="obs-text">Observação do dia</label>
       <textarea id="obs-text" rows="3" placeholder="Escreva uma observação para este dia...">${esc(obsAtual)}</textarea>
       <div class="modal-actions">
         <button type="button" class="btn-cancel ${obsAtual ? "" : "hidden"}" id="obs-delete">Apagar</button>
-        <button type="button" class="primary-btn" id="obs-save">${obsAtual ? "Salvar observação" : "Incluir observação"}</button>
+        <button type="button" class="btn-cancel" id="obs-cancel">Cancelar</button>
+        <button type="button" class="primary-btn" id="obs-save">Salvar observação</button>
       </div>
-    </div>
+    </div>`);
+  $("#obs-toggle").onclick = () => {
+    const ed = $("#obs-editor");
+    ed.classList.toggle("hidden");
+    if (!ed.classList.contains("hidden")) $("#obs-text").focus();
+  };
+  $("#obs-cancel").onclick = () => $("#obs-editor").classList.add("hidden");
+  $("#obs-save").onclick = () => {
+    const txt = $("#obs-text").value.trim();
+    if (!txt) return toast("Escreva a observação antes de salvar.");
+    state.observations[ds] = txt; saveState(); renderCalendar();
+    toast(`Observação salva em ${fmtDate(ds)}.`);
+    openDayModal(ds);
+  };
+  $("#obs-delete").onclick = () => {
+    delete state.observations[ds]; saveState(); renderCalendar();
+    toast(`Observação de ${fmtDate(ds)} apagada.`);
+    openDayModal(ds);
+  };
+  $("#folga-open").onclick = () => openFolgaModal(ds);
+}
+function openFolgaModal(ds) {
+  const warnings = abonoWarnings(state);
+  openModal(`Folga — ${fmtDate(ds)}`, `
     <div class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="adquirir">Adquirir</button>
       <button type="button" class="tab-btn" data-tab="utilizar">Utilizar</button>
@@ -355,7 +396,8 @@ function openDayModal(ds) {
         <label class="radio-label" id="half-label"><input type="radio" name="use-amt" value="0.5"> Meio (0,5)</label>
       </div>
       <div class="modal-actions"><button type="button" class="primary-btn" id="save-use">Salvar utilização</button></div>
-    </div>`);
+    </div>
+    <div class="modal-actions"><button type="button" class="btn-cancel" id="folga-back">‹ Voltar ao dia</button></div>`);
   document.querySelectorAll(".tab-btn").forEach(b => b.onclick = () => {
     document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x === b));
     $("#tab-adquirir").classList.toggle("hidden", b.dataset.tab !== "adquirir");
@@ -375,21 +417,7 @@ function openDayModal(ds) {
       document.querySelector('input[name="use-amt"][value="0.5"]').checked = true;
   };
   sel.onchange = syncAmount; syncAmount();
-  $("#obs-save").onclick = () => {
-    const txt = $("#obs-text").value.trim();
-    if (!txt) return toast("Escreva a observação antes de salvar.");
-    state.observations[ds] = txt; saveState(); renderCalendar();
-    $("#obs-delete").classList.remove("hidden");
-    $("#obs-save").textContent = "Salvar observação";
-    toast(`Observação salva em ${fmtDate(ds)}.`);
-  };
-  $("#obs-delete").onclick = () => {
-    delete state.observations[ds]; saveState(); renderCalendar();
-    $("#obs-text").value = "";
-    $("#obs-delete").classList.add("hidden");
-    $("#obs-save").textContent = "Incluir observação";
-    toast(`Observação de ${fmtDate(ds)} apagada.`);
-  };
+  $("#folga-back").onclick = () => openDayModal(ds);
   $("#save-acq").onclick = () => {
     const type = document.querySelector('input[name="acq-type"]:checked')?.value;
     if (!type) return toast("Selecione o tipo de folga.");
@@ -398,7 +426,8 @@ function openDayModal(ds) {
       return toast("Já há lançamento utilizado nesta data. Apague a utilização no extrato primeiro.");
     if (existing) existing.type = type;
     else state.entries.push({ id: uid(), kind: "credit", type, amount: 1, date: ds, createdAt: todayStr() });
-    saveState(); closeModal(); toast(`${type} salva para ${fmtDate(ds)}.`);
+    saveState(); toast(`${type} salva para ${fmtDate(ds)}.`);
+    openDayModal(ds);
   };
   $("#save-use").onclick = () => {
     const c = state.entries.find(e => e.id === sel.value);
@@ -407,7 +436,8 @@ function openDayModal(ds) {
     if (c.type === "TRE") amount = 1;
     if (amount > remaining(state, c)) return toast("Saldo insuficiente neste lançamento.");
     state.entries.push({ id: uid(), kind: "use", type: c.type, creditId: c.id, amount, date: ds, createdAt: todayStr() });
-    saveState(); closeModal(); toast(`Utilização de ${fmt(amount)} salva em ${fmtDate(ds)}.`);
+    saveState(); toast(`Utilização de ${fmt(amount)} salva em ${fmtDate(ds)}.`);
+    openDayModal(ds);
   };
 }
 

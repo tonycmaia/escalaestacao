@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.1.7";
+const APP_VERSION = "2.2.0";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -286,8 +286,26 @@ function deleteEntry(state, id) {
   state.entries = state.entries.filter(x => x.id !== id);
   return { ok: true };
 }
+
+/* Migração automática de dados entre endereços (fragmento da URL, sem servidor). */
+function encodeMigration(state) {
+  const json = JSON.stringify({ v: 1, area: state.area, state });
+  return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decodeMigration(code, area) {
+  try {
+    const b64 = String(code || "").replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    if (!payload || payload.v !== 1 || payload.area !== area) return null;
+    const st = payload.state;
+    if (!st || st.version !== 2 || st.area !== area) return null;
+    return normalizeState(st, area);
+  } catch (e) { return null; }
+}
+function isOldAddress(hostname) { return /(^|\.)github\.io$/.test(String(hostname || "")); }
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { APP_VERSION, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
+  module.exports = { APP_VERSION, encodeMigration, decodeMigration, isOldAddress, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
     normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
     workingTipologias, teamOnDay, postoById, sortAgents, postoGroups,
     resolveSelection, selectionLabel, remaining, usedAmount,
@@ -304,6 +322,14 @@ let modalReturn = null; // volta à lista de observações na mesma posição
 let sessionSelection = null; // seleção rápida da tela Escala (só nesta sessão)
 
 function loadState() {
+  try {
+    const m = (location.hash || "").match(/^#migrar=([A-Za-z0-9_-]+)$/);
+    if (m) {
+      const migrated = decodeMigration(m[1], CONFIG.area);
+      history.replaceState(null, "", location.pathname + location.search + "#menu");
+      if (migrated) { localStorage.setItem(CONFIG.storageKey, JSON.stringify(migrated)); return migrated; }
+    }
+  } catch (e) { /* fragmento inválido: segue com os dados locais */ }
   try {
     const raw = localStorage.getItem(CONFIG.storageKey);
     if (raw) { const st = JSON.parse(raw); if (st && st.version === 2 && st.area === CONFIG.area) return normalizeState(st, CONFIG.area); }
@@ -1195,6 +1221,23 @@ function init() {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
   const initial = (location.hash || "#menu").slice(1);
   showView(["menu", "escala", "saldo", "ferias", "observacoes", "config"].includes(initial) ? initial : "menu");
+  showUpdateNotice();
+}
+
+function showUpdateNotice() {
+  if (!isOldAddress(location.hostname)) return;
+  openModal("Aplicativo atualizado", `
+    <p>O aplicativo foi atualizado. Toque em <strong>OK</strong> para continuar usando a nova versão.</p>
+    <p>Seus dados serão mantidos automaticamente.</p>
+    <div class="modal-actions">
+      <button id="btn-update-ok" class="primary-btn" type="button">OK</button>
+      <button id="btn-update-later" class="btn-cancel" type="button">Agora não</button>
+    </div>`);
+  $("#btn-update-ok").onclick = () => {
+    saveState();
+    location.href = CONFIG.publicUrl + "#migrar=" + encodeMigration(state);
+  };
+  $("#btn-update-later").onclick = closeModal;
 }
 async function copyLink() {
   try { await navigator.clipboard.writeText(CONFIG.publicUrl); toast("Link copiado."); }

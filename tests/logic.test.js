@@ -226,3 +226,23 @@ stSemPosto.settings.tipologia = "1";
 assert.strictEqual(app.selectionLabel(stSemPosto, config, null),
   "Tipologia 1 · inclua sua estação em Configurações", "sem posto, orientação curta");
 console.log(`OK testes 2.1.5 ${config.area}: seleção rápida temporária, padrão preservado, cabeçalho`);
+// 2.2.0 migração automática entre endereços (aviso no endereço antigo, dados no fragmento)
+{
+  const st = app.emptyState(config.area);
+  st.settings.tipologia = "1";
+  st.observations = { "2027-01-05": "Observação com acentuação e ç" };
+  const code = app.encodeMigration(st);
+  assert.ok(/^[A-Za-z0-9_-]+$/.test(code), "código seguro para fragmento de URL");
+  const back = app.decodeMigration(code, config.area);
+  assert.strictEqual(back.observations["2027-01-05"], "Observação com acentuação e ç", "dados sobrevivem à migração");
+  assert.strictEqual(app.decodeMigration(code, "outra-area"), null, "área errada é recusada");
+  assert.strictEqual(app.decodeMigration("lixo!!!", config.area), null, "código inválido não quebra");
+  // Estado antigo 2.0.x (sem postos/observações) migra e normaliza sem perda
+  const old = { version: 2, area: config.area, settings: { tipologia: "1" }, entries: [], vacations: [] };
+  const backOld = app.decodeMigration(app.encodeMigration(old), config.area);
+  assert.ok(backOld && Array.isArray(backOld.postos), "estado 2.0.x migra normalizado");
+  assert.strictEqual(app.isOldAddress("tonycmaia.github.io"), true);
+  assert.strictEqual(app.isOldAddress("escalacso.pages.dev"), false);
+  assert.strictEqual(app.isOldAddress("desenvolvimento.escalacso.pages.dev"), false);
+}
+console.log(`OK testes 2.2.0 ${config.area}: migração automática de dados entre endereços`);

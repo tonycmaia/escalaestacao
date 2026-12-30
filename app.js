@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.2.1";
+const APP_VERSION = "2.2.2";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -29,12 +29,13 @@ function uid() { return Date.now().toString(36) + Math.random().toString(36).sli
 function emptyState(area) {
   return { version: 2, area,
     settings: { tipologia: null, fontSize: "normal", lastBackup: null, postoId: null },
-    entries: [], observations: {}, vacations: [], postos: [], team: [] };
+    entries: [], observations: {}, vacations: [], postos: [], team: [], updatedAt: 0 };
 }
 /* Completa campos novos (2.1.0) em dados antigos/backup antigo, sem perder nada. */
 function normalizeState(st, area) {
   if (!st || typeof st !== "object") return emptyState(area);
   st.version = 2; st.area = area;
+  st.updatedAt = Number(st.updatedAt) || 0;
   if (!st.settings || typeof st.settings !== "object") st.settings = {};
   if (!("tipologia" in st.settings)) st.settings.tipologia = null;
   if (!st.settings.fontSize) st.settings.fontSize = "normal";
@@ -288,24 +289,44 @@ function deleteEntry(state, id) {
 }
 
 /* Migração automática de dados entre endereços (fragmento da URL, sem servidor). */
-function encodeMigration(state) {
-  const json = JSON.stringify({ v: 1, area: state.area, state });
+function encodeMigration(state, avisoAtalho) {
+  const json = JSON.stringify({ v: 1, area: state.area, avisoAtalho: !!avisoAtalho, state });
   return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function decodeMigration(code, area) {
+function decodeMigrationPayload(code, area) {
   try {
     const b64 = String(code || "").replace(/-/g, "+").replace(/_/g, "/");
     const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
     if (!payload || payload.v !== 1 || payload.area !== area) return null;
     const st = payload.state;
     if (!st || st.version !== 2 || st.area !== area) return null;
-    return normalizeState(st, area);
+    return { state: normalizeState(st, area), avisoAtalho: !!payload.avisoAtalho };
   } catch (e) { return null; }
 }
+function decodeMigration(code, area) {
+  const p = decodeMigrationPayload(code, area);
+  return p ? p.state : null;
+}
 function isOldAddress(hostname) { return /(^|\.)github\.io$/.test(String(hostname || "")); }
+/* Anti-loop: quem já migrou (marca gravada no aparelho, na origem antiga)
+   nunca mais vê o aviso — a abertura pelo atalho antigo redireciona direto
+   para o endereço novo. Quem ainda não migrou vê o aviso (OK/Agora não). */
+function migrationDecision(hostname, jaMigrou) {
+  if (!isOldAddress(hostname)) return "none";
+  return jaMigrou ? "redirect" : "notice";
+}
+/* Dados vindos do endereço antigo só substituem os locais se forem mais
+   novos: abrir o atalho antigo depois de já usar o novo não apaga o que
+   foi registrado no novo; registro feito no antigo depois da migração,
+   por ser mais novo, é aproveitado. */
+function shouldImportMigration(local, migrated) {
+  if (!migrated) return false;
+  if (!local) return true;
+  return (Number(migrated.updatedAt) || 0) >= (Number(local.updatedAt) || 0);
+}
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { APP_VERSION, encodeMigration, decodeMigration, isOldAddress, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
+  module.exports = { APP_VERSION, encodeMigration, decodeMigration, decodeMigrationPayload, isOldAddress, migrationDecision, shouldImportMigration, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
     normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
     workingTipologias, teamOnDay, postoById, sortAgents, postoGroups,
     resolveSelection, selectionLabel, remaining, usedAmount,
@@ -325,9 +346,22 @@ function loadState() {
   try {
     const m = (location.hash || "").match(/^#migrar=([A-Za-z0-9_-]+)$/);
     if (m) {
-      const migrated = decodeMigration(m[1], CONFIG.area);
+      const payload = decodeMigrationPayload(m[1], CONFIG.area);
       history.replaceState(null, "", location.pathname + location.search + "#menu");
-      if (migrated) { localStorage.setItem(CONFIG.storageKey, JSON.stringify(migrated)); return migrated; }
+      if (payload) {
+        let local = null;
+        try {
+          const rawLocal = localStorage.getItem(CONFIG.storageKey);
+          if (rawLocal) { const stLocal = JSON.parse(rawLocal); if (stLocal && stLocal.version === 2 && stLocal.area === CONFIG.area) local = normalizeState(stLocal, CONFIG.area); }
+        } catch (e) { /* sem dados locais válidos */ }
+        if (payload.avisoAtalho && !localStorage.getItem(CONFIG.storageKey + ":atalhoAvisado"))
+          localStorage.setItem(CONFIG.storageKey + ":atalhoAvisoPendente", "1");
+        if (shouldImportMigration(local, payload.state)) {
+          localStorage.setItem(CONFIG.storageKey, JSON.stringify(payload.state));
+          return payload.state;
+        }
+        if (local) return local;
+      }
     }
   } catch (e) { /* fragmento inválido: segue com os dados locais */ }
   try {
@@ -343,7 +377,7 @@ function loadState() {
   }
   return st;
 }
-function saveState() { localStorage.setItem(CONFIG.storageKey, JSON.stringify(state)); }
+function saveState() { state.updatedAt = Date.now(); localStorage.setItem(CONFIG.storageKey, JSON.stringify(state)); }
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 3400);
@@ -1232,11 +1266,22 @@ function init() {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
   const initial = (location.hash || "#menu").slice(1);
   showView(["menu", "escala", "saldo", "ferias", "observacoes", "config"].includes(initial) ? initial : "menu");
-  showUpdateNotice();
+  handleMigration();
 }
 
+function handleMigration() {
+  const jaMigrou = !!localStorage.getItem(CONFIG.storageKey + ":migrado");
+  const decisao = migrationDecision(location.hostname, jaMigrou);
+  if (decisao === "redirect") {
+    // Já migrou e abriu pelo atalho antigo: vai direto ao endereço novo,
+    // levando os dados daqui (só substituem os de lá se forem mais novos).
+    location.replace(CONFIG.publicUrl + "#migrar=" + encodeMigration(state, true));
+    return;
+  }
+  if (decisao === "notice") { showUpdateNotice(); return; }
+  showShortcutNotice();
+}
 function showUpdateNotice() {
-  if (!isOldAddress(location.hostname)) return;
   openModal("Aplicativo atualizado", `
     <p>O aplicativo foi atualizado. Toque em <strong>OK</strong> para continuar usando a nova versão.</p>
     <p>Seus dados serão mantidos automaticamente.</p>
@@ -1246,9 +1291,28 @@ function showUpdateNotice() {
     </div>`);
   $("#btn-update-ok").onclick = () => {
     saveState();
-    location.href = CONFIG.publicUrl + "#migrar=" + encodeMigration(state);
+    // Marca no aparelho que a migração já foi feita: o atalho antigo não
+    // se desinstala sozinho, mas nunca mais mostra este aviso em loop.
+    localStorage.setItem(CONFIG.storageKey + ":migrado", "1");
+    location.href = CONFIG.publicUrl + "#migrar=" + encodeMigration(state, true);
   };
   $("#btn-update-later").onclick = closeModal;
+}
+/* Primeira chegada ao endereço novo vindo da migração: ensina a trocar o
+   atalho uma única vez (o antigo continua na tela inicial até ser removido
+   manualmente; abrindo por ele, o aplicativo redireciona para cá). */
+function showShortcutNotice() {
+  if (!localStorage.getItem(CONFIG.storageKey + ":atalhoAvisoPendente")) return;
+  localStorage.removeItem(CONFIG.storageKey + ":atalhoAvisoPendente");
+  localStorage.setItem(CONFIG.storageKey + ":atalhoAvisado", "1");
+  openModal("Troque o atalho", `
+    <p>Você já está na nova versão, com seus dados.</p>
+    <p>Para não abrir o atalho antigo sem querer: <strong>remova o atalho antigo</strong> da tela inicial (segure o dedo nele e escolha remover/desinstalar) e <strong>instale o novo</strong> por aqui, em Configurações, no botão de instalar o aplicativo.</p>
+    <p>Se abrir pelo atalho antigo, você é trazido para cá automaticamente.</p>
+    <div class="modal-actions">
+      <button id="btn-shortcut-ok" class="primary-btn" type="button">Entendi</button>
+    </div>`);
+  $("#btn-shortcut-ok").onclick = closeModal;
 }
 async function copyLink() {
   try { await navigator.clipboard.writeText(CONFIG.publicUrl); toast("Link copiado."); }

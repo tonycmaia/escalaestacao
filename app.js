@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.1.3";
+const APP_VERSION = "2.1.4";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -98,6 +98,14 @@ function postoById(state, id) {
 }
 function sortAgents(list) {
   return [...list].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+/* Grupos do modal do posto (2.1.4): só tipologias com agentes incluídos
+   naquele posto — tipologia vazia não é listada. */
+function postoGroups(state, postoId, tipologias) {
+  return tipologias.map(t => t.value).map(tip => ({
+    tip, members: sortAgents((state.team || []).filter(m2 =>
+      m2.postoId === postoId && String(m2.tipologia) === String(tip))) }))
+    .filter(g => g.members.length);
 }
 /* Férias (2.1.1): { id, aquisitivo: ano, periods: [{ start, days }] } — até 2 períodos.
    Formato anterior { id, start, end } é convertido sem perder o período. */
@@ -261,7 +269,7 @@ function deleteEntry(state, id) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { APP_VERSION, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
     normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
-    workingTipologias, teamOnDay, postoById, sortAgents, remaining, usedAmount,
+    workingTipologias, teamOnDay, postoById, sortAgents, postoGroups, remaining, usedAmount,
     balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
 }
 
@@ -840,7 +848,7 @@ function renderPostosConfig() {
 function openPostoCreateModal() {
   openModal("Incluir estação", `
     <label class="form-label" for="posto-name">Nome da estação</label>
-    <input type="text" id="posto-name" autocomplete="off" placeholder="Ex.: Ceilândia Norte">
+    <input type="text" id="posto-name" autocomplete="off" placeholder="Ex.: Claras">
     <div class="modal-actions"><button type="button" class="btn-cancel" id="m-cancel">Cancelar</button>
     <button type="button" class="primary-btn" id="posto-create-save">Criar e cadastrar agentes</button></div>`);
   $("#posto-name").focus();
@@ -861,22 +869,20 @@ function openPostoCreateModal() {
 function openPostoModal(postoId) {
   const posto = postoById(state, postoId);
   if (!posto) return;
-  const groups = CONFIG.tipologias.map(t => t.value).map(tip => ({
-    tip, members: sortAgents(state.team.filter(m2 =>
-      m2.postoId === posto.id && String(m2.tipologia) === String(tip))) }));
+  const groups = postoGroups(state, posto.id, CONFIG.tipologias);
   openModal(posto.name, `
     ${CONFIG.simbolo ? `<div class="modal-symbol"><img src="${CONFIG.simbolo}" alt="${esc(CONFIG.simboloAlt || "Símbolo")}"></div>` : ""}
     <p class="modal-posto">${esc(posto.name)}</p>
-    ${groups.map(g => `
+    ${groups.length ? groups.map(g => `
       <h3 class="team-group-title">Tipologia ${esc(g.tip)}</h3>
       <ul class="extrato-list">
-      ${g.members.length ? g.members.map(m2 => `
+      ${g.members.map(m2 => `
         <li class="extrato-item"><div class="item-info"><strong>${esc(m2.name)}</strong>
         ${m2.matricula ? `<span>Matrícula ${esc(m2.matricula)}</span>` : ""}</div>
         <button type="button" class="icon-action" data-agent-edit="${m2.id}" aria-label="Editar ${esc(m2.name)}" title="Editar agente">✏️</button>
-        <button type="button" class="delete-btn" data-agent-del="${m2.id}" aria-label="Excluir ${esc(m2.name)}" title="Excluir agente">🗑️</button></li>`).join("")
-        : `<li class="empty-state small">Nenhum agente nesta tipologia.</li>`}
-      </ul>`).join("")}
+        <button type="button" class="delete-btn" data-agent-del="${m2.id}" aria-label="Excluir ${esc(m2.name)}" title="Excluir agente">🗑️</button></li>`).join("")}
+      </ul>`).join("")
+      : `<p class="hint left">Nenhum agente cadastrado ainda. Inclua os agentes abaixo.</p>`}
     <h3 class="team-group-title">Incluir agente</h3>
     <label class="form-label" for="agent-name">Nome</label>
     <input type="text" id="agent-name" autocomplete="off" placeholder="Nome do agente">

@@ -196,3 +196,13 @@ const g1 = day3.find(g => g.tipologia === "1");
 if (g1) assert.deepStrictEqual(g1.members.map(m => m.name), ["Ana", "Zeca"], "ordem alfabética");
 assert.ok(day3.every(g => g.members.every(m => m.postoId === "p1")), "só agentes do posto escolhido");
 console.log(`OK testes 2.1.3 ${config.area}: postos, matrícula, conversão antiga, equipe do dia`);
+
+// 2.1.4: modal do posto só lista tipologias com agentes incluídos
+const groupsP1 = app.postoGroups(postoOk.state, "p1", config.tipologias);
+assert.deepStrictEqual(groupsP1.map(g => g.tip), ["1"], "tipologias vazias ocultas no posto");
+assert.deepStrictEqual(groupsP1[0].members.map(m => m.name), ["Ana", "Zeca"], "ordem alfabética no grupo");
+const groupsP2 = app.postoGroups(postoOk.state, "p2", config.tipologias);
+assert.deepStrictEqual(groupsP2.map(g => g.tip), ["Adv"], "Adv aparece só quando tem agente");
+assert.deepStrictEqual(app.postoGroups(postoOk.state, "inexistente", config.tipologias), [],
+  "posto vazio não lista tipologia nenhuma");
+console.log(`OK testes 2.1.4 ${config.area}: tipologias vazias ocultas no modal do posto`);

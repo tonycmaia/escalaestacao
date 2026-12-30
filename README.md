@@ -23,7 +23,8 @@ Os dados ficam em `localStorage` com chave própria desta área
 (`escala:estacao:v2`), separados do outro
 sistema mesmo no mesmo domínio. Em **Configurações** dá para exportar/importar
 backup em arquivo, compartilhar o link/QR Code, instalar o aplicativo, escolher
-a tipologia padrão e o tamanho da fonte.
+o posto de trabalho (estação cadastrada pelo usuário, com os agentes por
+tipologia), a tipologia e o tamanho da fonte.
 
 Na primeira abertura, dados antigos da chave `saldoFolgas` são migrados para a chave nova sem apagar a chave antiga. Abonos antigos usados são migrados como crédito igual ao já utilizado; corrija em 'Cadastrar abonos do ano' para a quantidade real recebida.
 

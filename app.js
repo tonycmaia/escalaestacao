@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.0.1";
+const APP_VERSION = "2.1.0";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -27,7 +27,40 @@ function fmt(n) {
 }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
 function emptyState(area) {
-  return { version: 2, area, settings: { tipologia: null, fontSize: "normal", lastBackup: null }, entries: [] };
+  return { version: 2, area,
+    settings: { tipologia: null, fontSize: "normal", lastBackup: null, inspetoria: null },
+    entries: [], observations: {}, vacations: [], team: [] };
+}
+/* Completa campos novos (2.1.0) em dados antigos/backup antigo, sem perder nada. */
+function normalizeState(st, area) {
+  if (!st || typeof st !== "object") return emptyState(area);
+  st.version = 2; st.area = area;
+  if (!st.settings || typeof st.settings !== "object") st.settings = {};
+  if (!("tipologia" in st.settings)) st.settings.tipologia = null;
+  if (!st.settings.fontSize) st.settings.fontSize = "normal";
+  if (!("lastBackup" in st.settings)) st.settings.lastBackup = null;
+  if (!("inspetoria" in st.settings)) st.settings.inspetoria = null;
+  if (!Array.isArray(st.entries)) st.entries = [];
+  if (!st.observations || typeof st.observations !== "object" || Array.isArray(st.observations)) st.observations = {};
+  for (const [k, v] of Object.entries(st.observations))
+    if (!parseDateStr(k) || typeof v !== "string" || !v.trim()) delete st.observations[k];
+  if (!Array.isArray(st.vacations)) st.vacations = [];
+  st.vacations = st.vacations.filter(v => v && v.id && parseDateStr(v.start) && parseDateStr(v.end) && v.start <= v.end);
+  if (!Array.isArray(st.team)) st.team = [];
+  st.team = st.team.filter(t => t && t.id && typeof t.name === "string" && t.name.trim() && t.inspetoria && t.tipologia);
+  return st;
+}
+function vacationOn(state, ds) {
+  return (state.vacations || []).find(v => v.start <= ds && ds <= v.end) || null;
+}
+function workingTipologias(config, ds) {
+  return config.tipologias.map(t => t.value)
+    .filter(t => statusForDate(config, t, ds) === "Trabalha");
+}
+function teamOnDay(state, config, inspetoria, ds) {
+  const working = workingTipologias(config, ds);
+  return working.map(tip => ({ tipologia: tip,
+    members: (state.team || []).filter(t => t.inspetoria === inspetoria && String(t.tipologia) === String(tip)) }));
 }
 function usedAmount(state, creditId) {
   return state.entries.filter(e => e.kind === "use" && e.creditId === creditId)
@@ -95,7 +128,14 @@ function validateBackup(data, area) {
     }
   }
   for (const c of credits.values()) if (remaining(st, c) < 0) return { ok: false, error: "Backup com saldo negativo." };
-  return { ok: true, state: st };
+  if (st.observations !== undefined &&
+      (typeof st.observations !== "object" || st.observations === null || Array.isArray(st.observations)))
+    return { ok: false, error: "Backup com observações inválidas." };
+  if (st.vacations !== undefined && !Array.isArray(st.vacations))
+    return { ok: false, error: "Backup com férias inválidas." };
+  if (st.team !== undefined && !Array.isArray(st.team))
+    return { ok: false, error: "Backup com equipe inválida." };
+  return { ok: true, state: normalizeState(st, area) };
 }
 function migrateOld(old, area) {
   const st = emptyState(area);
@@ -131,7 +171,8 @@ function deleteEntry(state, id) {
   return { ok: true };
 }
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { APP_VERSION, statusForDate, diffDays, fmt, emptyState, remaining, usedAmount,
+  module.exports = { APP_VERSION, statusForDate, diffDays, fmt, emptyState, normalizeState, vacationOn,
+    workingTipologias, teamOnDay, remaining, usedAmount,
     balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
 }
 
@@ -145,7 +186,7 @@ let holidays = {}; let deferredInstall = null; let lastFocus = null;
 function loadState() {
   try {
     const raw = localStorage.getItem(CONFIG.storageKey);
-    if (raw) { const st = JSON.parse(raw); if (st && st.version === 2 && st.area === CONFIG.area) return st; }
+    if (raw) { const st = JSON.parse(raw); if (st && st.version === 2 && st.area === CONFIG.area) return normalizeState(st, CONFIG.area); }
   } catch (e) { /* segue para migração/estado novo */ }
   let st = emptyState(CONFIG.area);
   if (CONFIG.migrateFromOldKey) {
@@ -212,12 +253,26 @@ async function renderCalendar() {
   const today = todayStr();
   let html = "";
   for (let i = firstDow; i > 0; i--) html += `<button type="button" class="day inactive" disabled>${prevLast - i + 1}</button>`;
+  const shiftDay = (ds, n) => { const q = parseDateStr(ds);
+    const t = new Date(Date.UTC(q.y, q.m, q.d + n));
+    return dateStr(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()); };
   for (let d = 1; d <= lastDay; d++) {
     const ds = dateStr(y, m, d);
     const st = statusForDate(CONFIG, tip, ds);
     const hol = byDate[ds];
-    html += `<button type="button" role="gridcell" class="day ${st === "Folga" ? "off" : "work"}${ds === today ? " today" : ""}"
-      data-date="${ds}" aria-label="${fmtDate(ds)}, ${st}${hol ? ", feriado: " + esc(hol) : ""}" title="${esc(hol || st)}">${d}${hol ? '<span class="holiday-dot"></span>' : ""}</button>`;
+    const vac = vacationOn(state, ds);
+    const obs = state.observations[ds];
+    const dow = new Date(Date.UTC(y, m, d)).getUTCDay();
+    let vacCls = "";
+    if (vac) {
+      vacCls = " vacation";
+      if (!vacationOn(state, shiftDay(ds, -1)) || dow === 0) vacCls += " vac-left";
+      if (!vacationOn(state, shiftDay(ds, 1)) || dow === 6) vacCls += " vac-right";
+    }
+    const nums = CONFIG.equipe ? workingTipologias(CONFIG, ds).join("·") : "";
+    const label = `${fmtDate(ds)}, ${st}${hol ? ", feriado: " + hol : ""}${vac ? ", férias" : ""}${obs ? ", com observação" : ""}`;
+    html += `<button type="button" role="gridcell" class="day ${st === "Folga" ? "off" : "work"}${ds === today ? " today" : ""}${vacCls}"
+      data-date="${ds}" aria-label="${esc(label)}" title="${esc(hol || (vac ? "Férias" : st))}"><span class="day-num">${d}</span>${nums ? `<span class="team-nums" aria-hidden="true">${nums}</span>` : ""}${hol ? '<span class="holiday-dot"></span>' : ""}${obs ? '<span class="obs-dot"></span>' : ""}</button>`;
   }
   const total = firstDow + lastDay, rest = (7 - (total % 7)) % 7;
   for (let d = 1; d <= rest; d++) html += `<button type="button" class="day inactive" disabled>${d}</button>`;
@@ -249,9 +304,36 @@ function confirmModal(title, text, confirmLabel, onConfirm, danger) {
 }
 
 /* ---------- Adquirir / utilizar ---------- */
+function inspetoriaAtual() {
+  if (!CONFIG.equipe) return null;
+  const valid = CONFIG.inspetorias.map(i => i.value);
+  return valid.includes(state.settings.inspetoria) ? state.settings.inspetoria : CONFIG.defaultInspetoria;
+}
 function openDayModal(ds) {
   const warnings = abonoWarnings(state);
+  const insp = inspetoriaAtual();
+  const inspLabel = insp ? (CONFIG.inspetorias.find(i => i.value === insp) || {}).label || insp : "";
+  const vac = vacationOn(state, ds);
+  const teamHtml = CONFIG.equipe ? `
+    <div class="day-team">
+      <h4>Equipe de trabalho — ${esc(inspLabel)}</h4>
+      ${teamOnDay(state, CONFIG, insp, ds).map(g => `
+        <p class="team-line"><strong>Tipologia ${esc(g.tipologia)}:</strong>
+        ${g.members.length ? g.members.map(m2 => esc(m2.name)).join(", ") : "<em>sem cadastro</em>"}</p>`).join("")}
+    </div>` : "";
+  const obsAtual = state.observations[ds] || "";
   openModal(fmtDate(ds), `
+    ${CONFIG.equipe && CONFIG.simbolo ? `<div class="modal-symbol"><img src="${CONFIG.simbolo}" alt="Símbolo do CSO"></div>` : ""}
+    ${CONFIG.equipe ? `<p class="modal-insp">${esc(inspLabel)} · ${fmtDate(ds)}${vac ? " · Férias" : ""}</p>` : (vac ? `<p class="modal-insp">${fmtDate(ds)} · Férias</p>` : "")}
+    ${teamHtml}
+    <div class="day-obs">
+      <label class="form-label" for="obs-text">Observação do dia</label>
+      <textarea id="obs-text" rows="3" placeholder="Escreva uma observação para este dia...">${esc(obsAtual)}</textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel ${obsAtual ? "" : "hidden"}" id="obs-delete">Apagar</button>
+        <button type="button" class="primary-btn" id="obs-save">${obsAtual ? "Salvar observação" : "Incluir observação"}</button>
+      </div>
+    </div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="adquirir">Adquirir</button>
       <button type="button" class="tab-btn" data-tab="utilizar">Utilizar</button>
@@ -293,6 +375,21 @@ function openDayModal(ds) {
       document.querySelector('input[name="use-amt"][value="0.5"]').checked = true;
   };
   sel.onchange = syncAmount; syncAmount();
+  $("#obs-save").onclick = () => {
+    const txt = $("#obs-text").value.trim();
+    if (!txt) return toast("Escreva a observação antes de salvar.");
+    state.observations[ds] = txt; saveState(); renderCalendar();
+    $("#obs-delete").classList.remove("hidden");
+    $("#obs-save").textContent = "Salvar observação";
+    toast(`Observação salva em ${fmtDate(ds)}.`);
+  };
+  $("#obs-delete").onclick = () => {
+    delete state.observations[ds]; saveState(); renderCalendar();
+    $("#obs-text").value = "";
+    $("#obs-delete").classList.add("hidden");
+    $("#obs-save").textContent = "Incluir observação";
+    toast(`Observação de ${fmtDate(ds)} apagada.`);
+  };
   $("#save-acq").onclick = () => {
     const type = document.querySelector('input[name="acq-type"]:checked')?.value;
     if (!type) return toast("Selecione o tipo de folga.");
@@ -418,7 +515,80 @@ function renderConfig() {
   $("#default-tip").value = state.settings.tipologia || CONFIG.tipologias[0].value;
   $("#font-size").value = state.settings.fontSize || "normal";
   $("#about-text").textContent = `${CONFIG.title} · versão ${APP_VERSION}. Dados salvos somente neste aparelho.`;
+  renderVacations();
+  if (CONFIG.equipe) {
+    $("#inspetoria-wrap").classList.remove("hidden");
+    $("#equipe-section").classList.remove("hidden");
+    $("#default-inspetoria").value = inspetoriaAtual();
+    renderTeam();
+  }
   updateStorageStatus();
+}
+function renderVacations() {
+  const list = [...state.vacations].sort((a, b) => a.start.localeCompare(b.start));
+  $("#vacation-list").innerHTML = list.length ? list.map(v =>
+    `<li class="extrato-item"><div class="item-info"><strong>Férias</strong>
+     <span>${fmtDate(v.start)} a ${fmtDate(v.end)}</span></div>
+     <button type="button" class="delete-btn" data-vac-del="${v.id}" aria-label="Excluir férias de ${fmtDate(v.start)} a ${fmtDate(v.end)}" title="Excluir este período">🗑️</button></li>`).join("")
+    : `<li class="empty-state">Nenhum período de férias cadastrado.</li>`;
+  document.querySelectorAll("[data-vac-del]").forEach(btn => btn.onclick = () => {
+    const v = state.vacations.find(x => x.id === btn.dataset.vacDel);
+    confirmModal("Excluir férias",
+      `Excluir o período de férias de ${fmtDate(v.start)} a ${fmtDate(v.end)}?`,
+      "Excluir", () => {
+        state.vacations = state.vacations.filter(x => x.id !== v.id);
+        saveState(); renderVacations(); toast("Período de férias excluído.");
+      }, true);
+  });
+}
+function renderTeam() {
+  const insp = $("#team-inspetoria").value || inspetoriaAtual();
+  const groups = CONFIG.tipologias.map(t => t.value).map(tip => ({
+    tip, members: state.team.filter(m2 => m2.inspetoria === insp && String(m2.tipologia) === String(tip))
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) }));
+  $("#team-list").innerHTML = groups.map(g => `
+    <h3 class="team-group-title">Tipologia ${esc(g.tip)}</h3>
+    ${g.members.length ? g.members.map(m2 => `
+      <li class="extrato-item"><div class="item-info"><strong>${esc(m2.name)}</strong>
+      <span>${esc((CONFIG.inspetorias.find(i => i.value === m2.inspetoria) || {}).label || m2.inspetoria)} · Tipologia ${esc(m2.tipologia)}</span></div>
+      <button type="button" class="icon-action" data-team-edit="${m2.id}" aria-label="Editar ${esc(m2.name)}" title="Editar colaborador">✏️</button>
+      <button type="button" class="delete-btn" data-team-del="${m2.id}" aria-label="Excluir ${esc(m2.name)}" title="Excluir colaborador">🗑️</button></li>`).join("")
+      : `<li class="empty-state small">Nenhum colaborador nesta tipologia.</li>`}`).join("");
+  document.querySelectorAll("[data-team-edit]").forEach(btn =>
+    btn.onclick = () => openTeamEditModal(btn.dataset.teamEdit));
+  document.querySelectorAll("[data-team-del]").forEach(btn => btn.onclick = () => {
+    const m2 = state.team.find(x => x.id === btn.dataset.teamDel);
+    confirmModal("Excluir colaborador",
+      `Excluir ${m2.name} da equipe (${m2.inspetoria}, tipologia ${m2.tipologia})?`,
+      "Excluir", () => {
+        state.team = state.team.filter(x => x.id !== m2.id);
+        saveState(); renderTeam(); toast("Colaborador excluído.");
+      }, true);
+  });
+}
+function openTeamEditModal(id) {
+  const m2 = state.team.find(x => x.id === id);
+  if (!m2) return;
+  openModal("Editar colaborador", `
+    <label class="form-label" for="edit-name">Nome</label>
+    <input type="text" id="edit-name" value="${esc(m2.name)}" autocomplete="off">
+    <label class="form-label" for="edit-inspetoria">Inspetoria</label>
+    <select id="edit-inspetoria">${CONFIG.inspetorias.map(i =>
+      `<option value="${i.value}"${i.value === m2.inspetoria ? " selected" : ""}>${esc(i.label)}</option>`).join("")}</select>
+    <label class="form-label" for="edit-tipologia">Tipologia</label>
+    <select id="edit-tipologia">${CONFIG.tipologias.map(t =>
+      `<option value="${t.value}"${String(t.value) === String(m2.tipologia) ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select>
+    <div class="modal-actions"><button type="button" class="btn-cancel" id="m-cancel">Cancelar</button>
+    <button type="button" class="primary-btn" id="save-team-edit">Salvar</button></div>`);
+  $("#m-cancel").onclick = closeModal;
+  $("#save-team-edit").onclick = () => {
+    const name = $("#edit-name").value.trim();
+    if (!name) return toast("Informe o nome do colaborador.");
+    m2.name = name;
+    m2.inspetoria = $("#edit-inspetoria").value;
+    m2.tipologia = $("#edit-tipologia").value;
+    saveState(); closeModal(); renderConfig(); toast("Colaborador atualizado.");
+  };
 }
 async function updateStorageStatus() {
   const el = $("#storage-status");
@@ -452,8 +622,12 @@ async function importBackup(file) {
   if (!r.ok) return toast(r.error);
   const credits = r.state.entries.filter(e => e.kind === "credit").length;
   const uses = r.state.entries.filter(e => e.kind === "use").length;
+  const extras = [];
+  if (Object.keys(r.state.observations).length) extras.push(`${Object.keys(r.state.observations).length} observação(ões)`);
+  if (r.state.vacations.length) extras.push(`${r.state.vacations.length} período(s) de férias`);
+  if (r.state.team.length) extras.push(`${r.state.team.length} colaborador(es) da equipe`);
   confirmModal("Importar backup",
-    `Backup de ${data.exportedAt ? fmtDate(data.exportedAt.slice(0, 10)) : "data desconhecida"} com ${credits} crédito(s) e ${uses} utilização(ões). Ele substituirá os dados atuais deste aparelho. Continuar?`,
+    `Backup de ${data.exportedAt ? fmtDate(data.exportedAt.slice(0, 10)) : "data desconhecida"} com ${credits} crédito(s) e ${uses} utilização(ões)${extras.length ? ", " + extras.join(", ") : ""}. Ele substituirá os dados atuais deste aparelho. Continuar?`,
     "Substituir dados", () => {
       state = r.state; saveState(); applySettings(); renderConfig(); toast("Backup importado.");
     }, true);
@@ -464,12 +638,41 @@ function applySettings() {
   $("#tip").value = tip; $("#default-tip").value = tip;
 }
 
+/* ---------- Tela acesa (Wake Lock) ---------- */
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+    if (wakeLock && !wakeLock.released) return;
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => { wakeLock = null; });
+  } catch (e) { /* sem suporte ou negado: segue sem travar a tela */ }
+}
+function initWakeLock() {
+  const arm = () => requestWakeLock();
+  document.addEventListener("pointerdown", arm);
+  document.addEventListener("touchstart", arm, { passive: true });
+  document.addEventListener("keydown", arm);
+  document.addEventListener("click", arm);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") requestWakeLock();
+  });
+}
+
 /* ---------- Inicialização ---------- */
 function init() {
   document.title = CONFIG.title;
   $("#area-title").textContent = CONFIG.title.toUpperCase();
   const tipOptions = CONFIG.tipologias.map(t => `<option value="${t.value}">${t.label}</option>`).join("");
   $("#tip").innerHTML = tipOptions; $("#default-tip").innerHTML = tipOptions;
+  if (CONFIG.equipe) {
+    const inspOptions = CONFIG.inspetorias.map(i => `<option value="${i.value}">${esc(i.label)}</option>`).join("");
+    $("#default-inspetoria").innerHTML = inspOptions;
+    $("#team-inspetoria").innerHTML = inspOptions;
+    $("#team-tipologia").innerHTML = tipOptions;
+    if (!state.settings.inspetoria) state.settings.inspetoria = CONFIG.defaultInspetoria;
+    $("#team-inspetoria").value = inspetoriaAtual();
+  }
   if (!state.settings.tipologia) state.settings.tipologia = CONFIG.tipologias[0].value;
   applySettings(); saveState();
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => showView(b.dataset.go));
@@ -501,6 +704,31 @@ function init() {
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
   $("#default-tip").onchange = e => { state.settings.tipologia = e.target.value; saveState(); applySettings(); toast("Tipologia padrão salva."); };
+  $("#btn-vacation-add").onclick = () => {
+    const start = $("#vacation-start").value, end = $("#vacation-end").value;
+    if (!parseDateStr(start) || !parseDateStr(end)) return toast("Informe início e fim das férias.");
+    if (end < start) return toast("O fim das férias é antes do início.");
+    state.vacations.push({ id: uid(), start, end });
+    saveState(); renderVacations();
+    $("#vacation-start").value = ""; $("#vacation-end").value = "";
+    toast(`Férias cadastradas: ${fmtDate(start)} a ${fmtDate(end)}.`);
+  };
+  if (CONFIG.equipe) {
+    $("#default-inspetoria").onchange = e => {
+      state.settings.inspetoria = e.target.value; saveState();
+      $("#team-inspetoria").value = e.target.value; renderTeam();
+      toast("Inspetoria de preferência salva.");
+    };
+    $("#team-inspetoria").onchange = renderTeam;
+    $("#btn-team-add").onclick = () => {
+      const name = $("#team-name").value.trim();
+      if (!name) return toast("Informe o nome do colaborador.");
+      state.team.push({ id: uid(), name,
+        inspetoria: $("#team-inspetoria").value, tipologia: $("#team-tipologia").value });
+      saveState(); $("#team-name").value = ""; renderTeam();
+      toast(`${name} incluído na equipe.`);
+    };
+  }
   $("#font-size").onchange = e => { state.settings.fontSize = e.target.value; saveState(); applySettings(); };
   $("#btn-export").onclick = exportBackup;
   $("#btn-import").onclick = () => $("#import-file").click();
@@ -527,6 +755,7 @@ function init() {
   };
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
   requestPersist();
+  initWakeLock();
   if ("serviceWorker" in navigator)
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
   const initial = (location.hash || "#menu").slice(1);

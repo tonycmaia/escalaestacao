@@ -55,9 +55,11 @@
         <span><i class="sw work"></i>Trabalha</span>
         <span><i class="sw off"></i>Folga</span>
         <span><i class="dot"></i>Feriado</span>
+        <span><i class="dot obs"></i>Observação</span>
+        <span><i class="sw vacation-sw"></i>Férias</span>
         <span class="notranslate" translate="no"><i class="today-ring"></i>Hoje</span>
       </div>
-      <p class="hint">Toque em um dia para adquirir ou utilizar folga.</p>
+      <p class="hint">Toque em um dia para ver detalhes, observação, adquirir ou utilizar folga.</p>
     </section>
 
     <section id="view-saldo" class="view hidden">
@@ -106,6 +108,17 @@
           <input type="file" id="import-file" accept="application/json,.json" class="hidden" aria-label="Arquivo de backup">
         </div>
 
+        <h2>Minhas férias</h2>
+        <p class="hint left">Cadastre o período: no calendário, os dias de férias ficam dentro de uma caixa amarela.</p>
+        <label class="setting-label" for="vacation-start">Início das férias
+          <input type="date" id="vacation-start">
+        </label>
+        <label class="setting-label" for="vacation-end">Fim das férias
+          <input type="date" id="vacation-end">
+        </label>
+        <button id="btn-vacation-add" class="primary-btn full" type="button">Cadastrar férias</button>
+        <ul id="vacation-list" class="extrato-list notranslate" translate="no"></ul>
+
         <h2>Preferências</h2>
         <label class="setting-label" for="default-tip">Minha tipologia padrão
           <select id="default-tip"></select>
@@ -123,6 +136,8 @@
             <p>Toque em um dia do calendário para <strong>adquirir</strong> folga, feriado ou ponto facultativo, ou para <strong>utilizar</strong> um saldo escolhendo exatamente qual lançamento abater.</p>
             <p>Folga, feriado, ponto facultativo e abono podem ser utilizados de forma integral (1) ou pela metade (0,5). <strong>TRE é sempre inteiro</strong>, no cadastro e na utilização.</p>
             <p>Abonos não são concedidos automaticamente: cadastre a quantidade real recebida no ano. Em dezembro o aplicativo avisa se houver abono perto de vencer.</p>
+            <p>Toque em um dia para escrever uma <strong>observação</strong> daquele dia: dia com observação ganha um pontinho laranja no calendário. Cadastre suas <strong>férias</strong> em Configurações: o período fica dentro de uma caixa amarela, sem apagar a cor de trabalho/folga.</p>
+            <p>A tela fica acesa enquanto o aplicativo estiver aberto, a partir do primeiro toque.</p>
             <p>Para corrigir um lançamento, apague somente ele no extrato e cadastre novamente.</p>
           </div>
         </details>

@@ -66,3 +66,47 @@ assert.strictEqual(mb.folgas, 1); assert.strictEqual(mb.tre, 1); assert.strictEq
 assert.strictEqual(mig.entries.filter(e => e.kind === "use").length, 2);
 
 console.log(`OK testes ${config.area}: ciclo, meio uso, TRE inteiro, abono/alerta, exclusão, backup, migração`);
+
+// 2.1.0: normalização de dados antigos, férias, observação, equipe no backup
+const oldState = { version: 2, area: config.area,
+  settings: { tipologia: "1", fontSize: "normal", lastBackup: null },
+  entries: [{ id: "f9", kind: "credit", type: "Folga", amount: 1, date: "2026-12-01" }] };
+const oldBackup = { app: "escala", area: config.area, version: 2, state: JSON.parse(JSON.stringify(oldState)) };
+const oldOk = app.validateBackup(oldBackup, config.area);
+assert.strictEqual(oldOk.ok, true, "backup antigo sem campos novos deve importar");
+assert.deepStrictEqual(oldOk.state.observations, {});
+assert.deepStrictEqual(oldOk.state.vacations, []);
+assert.deepStrictEqual(oldOk.state.team, []);
+assert.strictEqual(oldOk.state.settings.inspetoria, null);
+
+let st2 = app.emptyState(config.area);
+st2.observations["2027-01-10"] = "Plantão trocado";
+st2.vacations.push({ id: "v1", start: "2027-01-01", end: "2027-01-10" });
+st2.team.push({ id: "m1", name: "Fulano", inspetoria: "CLI", tipologia: "1" });
+st2.settings.inspetoria = "CLI";
+const newBackup = { app: "escala", area: config.area, version: 2, state: JSON.parse(JSON.stringify(st2)) };
+const newOk = app.validateBackup(newBackup, config.area);
+assert.strictEqual(newOk.ok, true, "backup novo deve importar");
+assert.strictEqual(newOk.state.observations["2027-01-10"], "Plantão trocado");
+assert.strictEqual(newOk.state.vacations.length, 1);
+assert.strictEqual(newOk.state.team[0].name, "Fulano");
+assert.strictEqual(newOk.state.settings.inspetoria, "CLI");
+assert.ok(app.vacationOn(st2, "2027-01-01") && app.vacationOn(st2, "2027-01-10"));
+assert.strictEqual(app.vacationOn(st2, "2027-01-11"), null);
+const badObs = JSON.parse(JSON.stringify(newBackup)); badObs.state.observations = [];
+assert.strictEqual(app.validateBackup(badObs, config.area).ok, false);
+const dirty = app.normalizeState({ version: 2, area: config.area, settings: {}, entries: [],
+  observations: { "2027-01-01": "ok", "lixo": "x", "2027-01-02": "  " },
+  vacations: [{ id: "v", start: "2027-02-10", end: "2027-02-01" }, { id: "v2", start: "2027-03-01", end: "2027-03-05" }],
+  team: [{ id: "a", name: "A", inspetoria: "CLI", tipologia: "2" }, { id: "b", name: "" }] }, config.area);
+assert.deepStrictEqual(Object.keys(dirty.observations), ["2027-01-01"]);
+assert.strictEqual(dirty.vacations.length, 1);
+assert.strictEqual(dirty.team.length, 1);
+if (config.equipe) {
+  const working = app.workingTipologias(config, "2026-12-24");
+  assert.ok(working.includes("1"), "tipologia 1 trabalha em 24/12/2026");
+  const day = app.teamOnDay(st2, config, "CLI", "2026-12-24");
+  assert.ok(day.some(g => g.tipologia === "1" && g.members.some(m => m.name === "Fulano")));
+  assert.ok(day.every(g => working.includes(g.tipologia)));
+}
+console.log(`OK testes 2.1.0 ${config.area}: backup antigo/novo, férias, observação, equipe`);

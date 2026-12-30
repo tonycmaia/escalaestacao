@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.2.0";
+const APP_VERSION = "2.2.1";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -401,7 +401,15 @@ async function renderCalendar() {
   const prevLast = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const today = todayStr();
   let html = "";
-  for (let i = firstDow; i > 0; i--) html += `<button type="button" class="day inactive" disabled>${prevLast - i + 1}</button>`;
+  const inactiveDay = (ds, d) => {
+    const st = statusForDate(CONFIG, tip, ds);
+    return `<button type="button" class="day inactive ${st === "Folga" ? "off" : "work"}" disabled aria-hidden="true" tabindex="-1"><span class="day-num">${d}</span></button>`;
+  };
+  for (let i = firstDow; i > 0; i--) {
+    const d = prevLast - i + 1;
+    const prev = new Date(Date.UTC(y, m - 1, d));
+    html += inactiveDay(dateStr(prev.getUTCFullYear(), prev.getUTCMonth(), d), d);
+  }
   const shiftDay = (ds, n) => { const q = parseDateStr(ds);
     const t = new Date(Date.UTC(q.y, q.m, q.d + n));
     return dateStr(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()); };
@@ -424,7 +432,10 @@ async function renderCalendar() {
       data-date="${ds}" aria-label="${esc(label)}" title="${esc(hol || (vac ? "Férias" : st))}"><span class="day-num">${d}</span>${nums ? `<span class="team-nums" aria-hidden="true">${nums}</span>` : ""}${hol ? '<span class="holiday-dot"></span>' : ""}${obs ? '<span class="obs-dot"></span>' : ""}</button>`;
   }
   const total = firstDow + lastDay, rest = (7 - (total % 7)) % 7;
-  for (let d = 1; d <= rest; d++) html += `<button type="button" class="day inactive" disabled>${d}</button>`;
+  for (let d = 1; d <= rest; d++) {
+    const next = new Date(Date.UTC(y, m + 1, d));
+    html += inactiveDay(dateStr(next.getUTCFullYear(), next.getUTCMonth(), d), d);
+  }
   $("#days").innerHTML = html;
 }
 

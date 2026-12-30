@@ -246,3 +246,15 @@ console.log(`OK testes 2.1.5 ${config.area}: seleção rápida temporária, padr
   assert.strictEqual(app.isOldAddress("desenvolvimento.escalacso.pages.dev"), false);
 }
 console.log(`OK testes 2.2.0 ${config.area}: migração automática de dados entre endereços`);
+
+// 2.2.1: dias fora do mês exibido ganham a cor da escala bem clarinha
+{
+  const fs = require("fs"), path = require("path");
+  const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const cssSrc = fs.readFileSync(path.join(__dirname, "..", "style.css"), "utf8");
+  assert.ok(appSrc.includes('class="day inactive ${st === "Folga" ? "off" : "work"}"'),
+    "dia fora do mês recebe classe work/off pela escala");
+  assert.ok(cssSrc.includes(".day.inactive.work{") && cssSrc.includes(".day.inactive.off{"),
+    "cores clarinhas para trabalho e folga fora do mês");
+}
+console.log(`OK testes 2.2.1 ${config.area}: dias fora do mês com cor clarinha da escala`);

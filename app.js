@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.1.4";
+const APP_VERSION = "2.1.5";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -106,6 +106,26 @@ function postoGroups(state, postoId, tipologias) {
     tip, members: sortAgents((state.team || []).filter(m2 =>
       m2.postoId === postoId && String(m2.tipologia) === String(tip))) }))
     .filter(g => g.members.length);
+}
+/* Seleção rápida da tela Escala (2.1.5): temporária da sessão, não
+   sobrescreve o padrão salvo nas Configurações (settings.postoId /
+   settings.tipologia), que é o que vale ao abrir o aplicativo. */
+function resolveSelection(state, config, session) {
+  const s = session || {};
+  const posto = postoById(state, s.postoId) ||
+    postoById(state, state.settings && state.settings.postoId) ||
+    (state.postos || [])[0] || null;
+  const valid = config.tipologias.map(t => String(t.value));
+  const tipologia = valid.includes(String(s.tipologia)) ? String(s.tipologia)
+    : valid.includes(String(state.settings && state.settings.tipologia))
+      ? String(state.settings.tipologia) : valid[0];
+  return { postoId: posto ? posto.id : null, tipologia };
+}
+function selectionLabel(state, config, session) {
+  const sel = resolveSelection(state, config, session);
+  const posto = postoById(state, sel.postoId);
+  const tip = sel.tipologia === "Adv" ? "Adv" : `Tipologia ${sel.tipologia}`;
+  return posto ? `${posto.name} · ${tip}` : `${tip} · inclua sua estação em Configurações`;
 }
 /* Férias (2.1.1): { id, aquisitivo: ano, periods: [{ start, days }] } — até 2 períodos.
    Formato anterior { id, start, end } é convertido sem perder o período. */
@@ -269,7 +289,8 @@ function deleteEntry(state, id) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { APP_VERSION, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
     normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
-    workingTipologias, teamOnDay, postoById, sortAgents, postoGroups, remaining, usedAmount,
+    workingTipologias, teamOnDay, postoById, sortAgents, postoGroups,
+    resolveSelection, selectionLabel, remaining, usedAmount,
     balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
 }
 
@@ -280,6 +301,7 @@ let state = loadState();
 let viewMonth = (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() }; })();
 let holidays = {}; let deferredInstall = null; let lastFocus = null;
 let modalReturn = null; // volta à lista de observações na mesma posição
+let sessionSelection = null; // seleção rápida da tela Escala (só nesta sessão)
 
 function loadState() {
   try {
@@ -414,9 +436,32 @@ function confirmModal(title, text, confirmLabel, onConfirm, danger, onCancel) {
 }
 
 /* ---------- Adquirir / utilizar ---------- */
-function postoAtual() {
+function postoPadrao() {
   if (!CONFIG.equipe) return null;
   return postoById(state, state.settings.postoId) || state.postos[0] || null;
+}
+function selecaoAtual() {
+  return resolveSelection(state, CONFIG, sessionSelection);
+}
+function postoSelecionado() {
+  if (!CONFIG.equipe) return null;
+  return postoById(state, selecaoAtual().postoId);
+}
+/* Cabeçalho mostra posto + tipologia selecionados (ex.: Claras · Tipologia 1)
+   e os seletores da tela Escala acompanham a seleção da sessão. */
+function syncSelectionUI() {
+  const sel = selecaoAtual();
+  sessionSelection = sel;
+  const postoSel = $("#posto");
+  if (postoSel) {
+    postoSel.innerHTML = state.postos.length
+      ? state.postos.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")
+      : `<option value="">Nenhum posto cadastrado</option>`;
+    postoSel.value = sel.postoId || "";
+    postoSel.disabled = !state.postos.length;
+  }
+  $("#tip").value = sel.tipologia;
+  $("#header-subtitle").textContent = selectionLabel(state, CONFIG, sel);
 }
 function agentLabel(m2) {
   return m2.matricula ? `${m2.name} — ${m2.matricula}` : m2.name;
@@ -434,7 +479,7 @@ function folgaStatusHtml(ds) {
   return lines.length ? `<div class="day-folga-status">${lines.map(l => `<p>${l}</p>`).join("")}</div>` : "";
 }
 function openDayModal(ds) {
-  const posto = postoAtual();
+  const posto = postoSelecionado();
   const vac = vacationOn(state, ds);
   const teamHtml = !CONFIG.equipe ? "" : posto ? `
     <div class="day-team">
@@ -830,7 +875,8 @@ function renderObservations() {
 }
 /* ---------- Posto de trabalho / equipe (2.1.3) ---------- */
 function renderPostosConfig() {
-  const atual = postoAtual();
+  const atual = postoPadrao();
+  syncSelectionUI();
   const sel = $("#default-posto");
   sel.innerHTML = state.postos.length
     ? state.postos.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")
@@ -1024,13 +1070,13 @@ async function importBackup(file) {
   confirmModal("Importar backup",
     `Backup de ${data.exportedAt ? fmtDate(data.exportedAt.slice(0, 10)) : "data desconhecida"} com ${credits} crédito(s) e ${uses} utilização(ões)${extras.length ? ", " + extras.join(", ") : ""}. Ele substituirá os dados atuais deste aparelho. Continuar?`,
     "Substituir dados", () => {
-      state = r.state; saveState(); applySettings(); renderConfig(); toast("Backup importado.");
+      state = r.state; sessionSelection = null; saveState(); applySettings(); renderConfig(); toast("Backup importado.");
     }, true);
 }
 function applySettings() {
   document.documentElement.classList.toggle("font-grande", state.settings.fontSize === "grande");
-  const tip = state.settings.tipologia || CONFIG.tipologias[0].value;
-  $("#tip").value = tip; $("#default-tip").value = tip;
+  $("#default-tip").value = state.settings.tipologia || CONFIG.tipologias[0].value;
+  syncSelectionUI();
 }
 
 /* ---------- Tela acesa (Wake Lock) ---------- */
@@ -1063,10 +1109,18 @@ function init() {
   if (CONFIG.equipe && !state.settings.postoId && state.postos.length)
     state.settings.postoId = state.postos[0].id;
   if (!state.settings.tipologia) state.settings.tipologia = CONFIG.tipologias[0].value;
+  sessionSelection = null; // ao abrir, vale o padrão das Configurações
   applySettings(); saveState();
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => showView(b.dataset.go));
   $("#btn-settings").onclick = () => showView("config");
-  $("#tip").onchange = e => { state.settings.tipologia = e.target.value; saveState(); renderCalendar(); };
+  $("#tip").onchange = e => {
+    sessionSelection = { ...selecaoAtual(), tipologia: e.target.value };
+    syncSelectionUI(); renderCalendar();
+  };
+  $("#posto").onchange = e => {
+    sessionSelection = { ...selecaoAtual(), postoId: e.target.value || null };
+    syncSelectionUI(); renderCalendar();
+  };
   $("#date-input").onchange = e => {
     const p = parseDateStr(e.target.value); if (!p) return;
     viewMonth = { y: p.y, m: p.m }; renderCalendar();
@@ -1092,15 +1146,20 @@ function init() {
   $("#modal-close").onclick = closeModal;
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
-  $("#default-tip").onchange = e => { state.settings.tipologia = e.target.value; saveState(); applySettings(); toast("Tipologia padrão salva."); };
+  $("#default-tip").onchange = e => {
+    state.settings.tipologia = e.target.value; saveState();
+    sessionSelection = { ...selecaoAtual(), tipologia: e.target.value };
+    applySettings(); toast("Tipologia padrão salva.");
+  };
   $("#btn-vacation-add").onclick = () => openVacationModal(null);
   $("#obs-search").oninput = renderObservations;
   $("#obs-close").onclick = () => showView("menu");
   if (CONFIG.equipe) {
     $("#default-posto").onchange = e => {
       state.settings.postoId = e.target.value || null; saveState();
+      sessionSelection = { ...selecaoAtual(), postoId: state.settings.postoId };
       renderPostosConfig();
-      const posto = postoAtual();
+      const posto = postoPadrao();
       toast(posto ? `Posto de trabalho salvo: ${posto.name}.` : "Posto de trabalho salvo.");
     };
     $("#btn-posto-add").onclick = openPostoCreateModal;

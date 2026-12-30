@@ -102,7 +102,8 @@ body{width:100%;min-height:100vh;min-height:100svh;min-height:100dvh;
 .wrapper{width:min(100%,550px);margin:auto}
 img,svg{max-width:100%}
 select,input[type=date],input[type=number]{width:100%;min-width:0}
-.consulta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.consulta{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.consulta-date{grid-column:1/-1}
 .consulta label,.setting-label{min-width:0}
 .toolbar{grid-template-columns:64px minmax(0,1fr) 64px}
 .toolbar h1,.month-nav h2{min-width:0;overflow-wrap:anywhere}

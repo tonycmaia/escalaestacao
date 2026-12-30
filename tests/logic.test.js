@@ -206,3 +206,23 @@ assert.deepStrictEqual(groupsP2.map(g => g.tip), ["Adv"], "Adv aparece só quand
 assert.deepStrictEqual(app.postoGroups(postoOk.state, "inexistente", config.tipologias), [],
   "posto vazio não lista tipologia nenhuma");
 console.log(`OK testes 2.1.4 ${config.area}: tipologias vazias ocultas no modal do posto`);
+
+// 2.1.5: seleção rápida da tela Escala é temporária; padrão das
+// Configurações vale ao abrir e não é sobrescrito pela alternância
+const stSel = JSON.parse(JSON.stringify(postoOk.state));
+stSel.settings.postoId = "p1"; stSel.settings.tipologia = "1";
+assert.deepStrictEqual(app.resolveSelection(stSel, config, null),
+  { postoId: "p1", tipologia: "1" }, "sem sessão, vale o padrão salvo");
+assert.deepStrictEqual(app.resolveSelection(stSel, config, { postoId: "p2", tipologia: "Adv" }),
+  { postoId: "p2", tipologia: "Adv" }, "alternância rápida muda posto e tipologia");
+assert.strictEqual(stSel.settings.postoId, "p1", "padrão de posto não é sobrescrito");
+assert.strictEqual(stSel.settings.tipologia, "1", "padrão de tipologia não é sobrescrito");
+assert.deepStrictEqual(app.resolveSelection(stSel, config, { postoId: "excluido", tipologia: "9" }),
+  { postoId: "p1", tipologia: "1" }, "seleção inválida volta ao padrão");
+assert.strictEqual(app.selectionLabel(stSel, config, { postoId: "p2", tipologia: "Adv" }),
+  "Ceilândia Sul · Adv", "cabeçalho com posto e Adv");
+const stSemPosto = app.emptyState(config.area);
+stSemPosto.settings.tipologia = "1";
+assert.strictEqual(app.selectionLabel(stSemPosto, config, null),
+  "Tipologia 1 · inclua sua estação em Configurações", "sem posto, orientação curta");
+console.log(`OK testes 2.1.5 ${config.area}: seleção rápida temporária, padrão preservado, cabeçalho`);

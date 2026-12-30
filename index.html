@@ -133,10 +133,18 @@
           <input type="file" id="import-file" accept="application/json,.json" class="hidden" aria-label="Arquivo de backup">
         </div>
 
-        <h2>Preferências</h2>
-        <label class="setting-label" for="default-tip">Minha tipologia padrão
+        <h2>Posto de trabalho</h2>
+        <p class="hint left">Cadastre a sua estação e os agentes dela, separados por tipologia. Tocando em um dia da escala você vê quem trabalha naquele dia.</p>
+        <label class="setting-label" for="default-posto">Meu posto de trabalho
+          <select id="default-posto"></select>
+        </label>
+        <label class="setting-label" for="default-tip">Minha tipologia
           <select id="default-tip"></select>
         </label>
+        <div id="posto-chips" class="posto-chips"></div>
+        <button id="btn-posto-add" class="setting-btn" type="button">Incluir estação</button>
+
+        <h2>Preferências</h2>
         <label class="setting-label" for="font-size">Tamanho da fonte
           <select id="font-size"><option value="normal">Normal</option><option value="grande">Grande</option></select>
         </label>
@@ -151,6 +159,7 @@
             <p>Folga, feriado, ponto facultativo e abono podem ser utilizados de forma integral (1) ou pela metade (0,5). <strong>TRE é sempre inteiro</strong>, no cadastro e na utilização.</p>
             <p>Abonos não são concedidos automaticamente: cadastre a quantidade real recebida no ano. Em dezembro o aplicativo avisa se houver abono perto de vencer.</p>
             <p>Toque em um dia para escrever uma <strong>observação</strong> daquele dia: dia com observação ganha um pontinho laranja no calendário. Cadastre suas <strong>férias</strong> no botão FÉRIAS da tela principal, por período aquisitivo e em até dois períodos: os dias ficam dentro de uma caixa amarela, sem apagar a cor de trabalho/folga. No botão OBSERVAÇÕES você lê todas as observações em ordem cronológica.</p>
+            <p>Em <strong>Configurações</strong>, no botão <strong>Incluir estação</strong>, você cria o seu posto de trabalho (o nome da sua estação) e cadastra os agentes com nome e matrícula, separados por tipologia. Os números pequenos em cada dia do calendário mostram quais tipologias trabalham naquele dia, e tocando no dia você vê a equipe do seu posto.</p>
             <p>A tela fica acesa enquanto o aplicativo estiver aberto, a partir do primeiro toque.</p>
             <p>Para corrigir um lançamento, apague somente ele no extrato e cadastre novamente.</p>
           </div>

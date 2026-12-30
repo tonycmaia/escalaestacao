@@ -1,6 +1,6 @@
-const CACHE = "escala-estacao-v2.1.2";
+const CACHE = "escala-estacao-v2.1.3";
 const ASSETS = ["./", "index.html", "config.js", "app.js", "style.css", "manifest.json",
-  "352401712_1005867357243527_3584881947950458227_n.png", "qr.svg", "escala.html", "saldodefolgas.html", "configuracoes.html"];
+  "352401712_1005867357243527_3584881947950458227_n.png", "qr.svg", "simbolo-metro.svg", "escala.html", "saldodefolgas.html", "configuracoes.html"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

@@ -236,3 +236,11 @@ input[type=search],input[type=text]{min-height:44px;border:1px solid var(--line)
 .obs-close-bottom .btn-cancel{width:100%}
 .modal-close-bottom{margin-top:22px}
 .modal-close-bottom .btn-cancel{width:100%}
+
+/* Posto de trabalho (2.1.3) */
+.posto-chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.posto-chip{min-height:44px;border:2px solid var(--primary);border-radius:999px;background:#fff;color:var(--primary-dark);font-weight:700;font-size:.98rem;padding:8px 16px;cursor:pointer}
+.posto-chip.selected{background:var(--primary);color:#fff}
+.posto-chip:active{transform:scale(.97)}
+.modal-posto{text-align:center;font-weight:800;font-size:1.25rem;color:var(--primary-dark);margin:2px 0 6px;overflow-wrap:anywhere}
+.posto-admin{margin-top:12px}

@@ -77,7 +77,8 @@ assert.strictEqual(oldOk.ok, true, "backup antigo sem campos novos deve importar
 assert.deepStrictEqual(oldOk.state.observations, {});
 assert.deepStrictEqual(oldOk.state.vacations, []);
 assert.deepStrictEqual(oldOk.state.team, []);
-assert.strictEqual(oldOk.state.settings.inspetoria, null);
+assert.strictEqual(oldOk.state.settings.postoId, null);
+assert.deepStrictEqual(oldOk.state.postos, []);
 
 let st2 = app.emptyState(config.area);
 st2.observations["2027-01-10"] = "Plantão trocado";
@@ -90,7 +91,12 @@ assert.strictEqual(newOk.ok, true, "backup novo deve importar");
 assert.strictEqual(newOk.state.observations["2027-01-10"], "Plantão trocado");
 assert.strictEqual(newOk.state.vacations.length, 1);
 assert.strictEqual(newOk.state.team[0].name, "Fulano");
-assert.strictEqual(newOk.state.settings.inspetoria, "CLI");
+assert.strictEqual(newOk.state.postos.length, 1, "inspetoria antiga vira posto");
+assert.strictEqual(newOk.state.postos[0].name, "CLI");
+assert.strictEqual(newOk.state.team[0].postoId, newOk.state.postos[0].id);
+assert.strictEqual(newOk.state.team[0].matricula, "", "agente antigo sem matrícula é válido");
+assert.strictEqual(newOk.state.settings.postoId, newOk.state.postos[0].id);
+assert.strictEqual(newOk.state.settings.inspetoria, undefined);
 assert.ok(app.vacationOn(st2, "2027-01-01") && app.vacationOn(st2, "2027-01-10"));
 assert.strictEqual(app.vacationOn(st2, "2027-01-11"), null);
 const badObs = JSON.parse(JSON.stringify(newBackup)); badObs.state.observations = [];
@@ -107,7 +113,7 @@ assert.strictEqual(dirty.team.length, 1);
 if (config.equipe) {
   const working = app.workingTipologias(config, "2026-12-24");
   assert.ok(working.includes("1"), "tipologia 1 trabalha em 24/12/2026");
-  const day = app.teamOnDay(st2, config, "CLI", "2026-12-24");
+  const day = app.teamOnDay(newOk.state, config, newOk.state.postos[0].id, "2026-12-24");
   assert.ok(day.some(g => g.tipologia === "1" && g.members.some(m => m.name === "Fulano")));
   assert.ok(day.every(g => working.includes(g.tipologia)));
 }
@@ -153,3 +159,40 @@ const abonoOk = app.validateBackup(abonoBackup, config.area);
 assert.strictEqual(abonoOk.ok, true);
 assert.strictEqual(abonoOk.state.vacations[0].abonoPecuniario, true, "backup leva abono pecuniário");
 console.log(`OK testes 2.1.2 ${config.area}: abono pecuniário 10+10, campo no backup`);
+
+// 2.1.3: postos de trabalho cadastrados, agentes com matrícula, conversão antiga
+let st3 = app.emptyState(config.area);
+assert.deepStrictEqual(st3.postos, [], "nenhum posto vem pré-salvo");
+assert.strictEqual(st3.settings.postoId, null);
+st3.postos.push({ id: "p1", name: "Ceilândia Norte" }, { id: "p2", name: "Ceilândia Sul" });
+st3.settings.postoId = "p1";
+st3.team.push(
+  { id: "a1", name: "Zeca", matricula: "12345", postoId: "p1", tipologia: "1" },
+  { id: "a2", name: "Ana", matricula: "67890", postoId: "p1", tipologia: "1" },
+  { id: "a3", name: "Beto", matricula: "", postoId: "p2", tipologia: "Adv" });
+const postoBackup = { app: "escala", area: config.area, version: 2, state: JSON.parse(JSON.stringify(st3)) };
+const postoOk = app.validateBackup(postoBackup, config.area);
+assert.strictEqual(postoOk.ok, true, "backup com postos importa");
+assert.strictEqual(postoOk.state.postos.length, 2);
+assert.strictEqual(postoOk.state.team.find(t => t.id === "a1").matricula, "12345");
+assert.strictEqual(postoOk.state.settings.postoId, "p1");
+const badPostos = JSON.parse(JSON.stringify(postoBackup)); badPostos.state.postos = {};
+assert.strictEqual(app.validateBackup(badPostos, config.area).ok, false);
+// conversão: equipe antiga com inspetoria em texto, sem postos, sem matrícula
+const legacy = app.normalizeState({ version: 2, area: config.area,
+  settings: { tipologia: "2", inspetoria: "Ceilândia Norte" }, entries: [],
+  team: [{ id: "x1", name: "Maria", inspetoria: "Ceilândia Norte", tipologia: "2" },
+         { id: "x2", name: "João", inspetoria: "ceilândia norte", tipologia: "3" },
+         { id: "x3", name: "Sem posto", tipologia: "1" }] }, config.area);
+assert.strictEqual(legacy.postos.length, 1, "nomes iguais (caixa diferente) viram um posto só");
+assert.strictEqual(legacy.team.length, 2, "agente sem posto sai, demais ficam");
+assert.ok(legacy.team.every(t => t.postoId === legacy.postos[0].id && t.matricula === ""));
+assert.strictEqual(legacy.settings.postoId, legacy.postos[0].id);
+// equipe do dia: só tipologias que trabalham, agentes em ordem alfabética
+const working3 = app.workingTipologias(config, "2026-12-24");
+const day3 = app.teamOnDay(postoOk.state, config, "p1", "2026-12-24");
+assert.ok(day3.every(g => working3.includes(g.tipologia)));
+const g1 = day3.find(g => g.tipologia === "1");
+if (g1) assert.deepStrictEqual(g1.members.map(m => m.name), ["Ana", "Zeca"], "ordem alfabética");
+assert.ok(day3.every(g => g.members.every(m => m.postoId === "p1")), "só agentes do posto escolhido");
+console.log(`OK testes 2.1.3 ${config.area}: postos, matrícula, conversão antiga, equipe do dia`);

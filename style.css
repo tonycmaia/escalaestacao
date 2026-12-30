@@ -218,3 +218,21 @@ input[type=search],input[type=text]{min-height:44px;border:1px solid var(--line)
 .obs-item{width:100%;text-align:left;border:0;border-left:5px solid #e67e22;border-radius:7px;background:#fff8ec;padding:11px 12px;cursor:pointer;box-shadow:0 2px 5px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:3px;color:var(--ink)}
 .obs-item strong{font-size:.92rem;color:var(--primary-dark)}
 .obs-item span{line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap}
+
+/* Ajustes 2.1.2: abono pecuniário, observações tela cheia, férias -> escala */
+.vac-item-main{flex:1;min-width:0;text-align:left;border:0;background:none;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;gap:2px;padding:2px 0;font-size:1rem}
+.vac-item-main strong{overflow-wrap:anywhere}
+.vac-item-main span{color:var(--muted);font-size:.86rem}
+.vac-item-main .vac-abono-line{font-size:.8rem}
+.vac-item-main .vac-abono-line strong{color:var(--primary-dark)}
+.vac-warning{color:#9a6a00;font-size:.86rem;font-weight:600}
+.vac-item-main .vac-warning{color:#9a6a00}
+.day.vac-highlight{outline:4px solid #f5c400;outline-offset:-4px}
+#view-observacoes{position:fixed;inset:0;z-index:900;background:#fff;overflow-y:auto;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#view-observacoes .toolbar,#view-observacoes .obs-search-box{width:min(100%,550px);margin-left:auto;margin-right:auto}
+.obs-search-box{position:sticky;top:0;background:#fff;padding:6px 0 10px;z-index:2}
+#view-observacoes .obs-list{width:min(100%,550px);margin:4px auto 0}
+.obs-close-bottom{position:sticky;bottom:0;width:min(100%,550px);margin:16px auto 0;background:#fff;padding:10px 0 max(6px,env(safe-area-inset-bottom))}
+.obs-close-bottom .btn-cancel{width:100%}
+.modal-close-bottom{margin-top:22px}
+.modal-close-bottom .btn-cancel{width:100%}

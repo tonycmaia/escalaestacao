@@ -89,7 +89,6 @@
         <button class="back-btn" type="button" data-go="menu">‹ Menu</button>
         <h1>Férias</h1><span></span>
       </div>
-      <p class="hint left">Cadastre por período aquisitivo, em um ou dois períodos (ex.: 10 + 10, 20 + 10, 18 + 12). No calendário, os dias de férias ficam dentro de uma caixa amarela.</p>
       <button id="btn-vacation-add" class="primary-btn full" type="button">+ Adicionar férias</button>
       <ul id="vacation-list" class="extrato-list notranslate" translate="no"></ul>
     </section>
@@ -99,13 +98,13 @@
         <button class="back-btn" type="button" data-go="menu">‹ Menu</button>
         <h1>Observações</h1><span></span>
       </div>
-      <label class="setting-label" for="obs-search">Buscar nas observações
-        <input type="search" id="obs-search" autocomplete="off" placeholder="Palavra...">
-      </label>
-      <label class="setting-label" for="obs-month-filter">Mês
-        <select id="obs-month-filter"><option value="">Todos os meses</option></select>
-      </label>
+      <div class="obs-search-box">
+        <input type="search" id="obs-search" autocomplete="off" placeholder="Buscar nas observações..." aria-label="Buscar nas observações">
+      </div>
       <ul id="obs-list" class="obs-list notranslate" translate="no"></ul>
+      <div class="obs-close-bottom">
+        <button id="obs-close" class="btn-cancel" type="button">Fechar</button>
+      </div>
     </section>
 
     <section id="view-config" class="view hidden">

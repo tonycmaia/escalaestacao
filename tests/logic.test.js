@@ -134,3 +134,22 @@ const ovOk = app.validateBackup(oldVacBackup, config.area);
 assert.strictEqual(ovOk.ok, true);
 assert.deepStrictEqual(ovOk.state.vacations[0].periods, [{ start: "2027-01-01", days: 10 }]);
 console.log(`OK testes 2.1.1 ${config.area}: férias aquisitivo/2 períodos, conversão antiga`);
+
+// 2.1.2: abono pecuniário (10 + 10), campo preservado no backup/normalização
+assert.strictEqual(app.isAbonoPecuniarioPeriods([{start:"2027-01-01",days:10},{start:"2027-07-01",days:10}]), true);
+assert.strictEqual(app.isAbonoPecuniarioPeriods([{start:"2027-01-01",days:20},{start:"2027-07-01",days:10}]), false);
+assert.strictEqual(app.isAbonoPecuniarioPeriods([{start:"2027-01-01",days:10}]), false);
+assert.strictEqual(app.isAbonoPecuniarioPeriods([{start:"2027-01-01",days:18},{start:"2027-07-01",days:12}]), false);
+const abonoVac = app.normalizeVacation({ id:"ab", aquisitivo:2026, abonoPecuniario:true,
+  periods:[{start:"2027-01-04",days:10},{start:"2027-07-05",days:10}] });
+assert.strictEqual(abonoVac.abonoPecuniario, true, "campo abonoPecuniario preservado");
+const semCampo = app.normalizeVacation({ id:"sc", aquisitivo:2026,
+  periods:[{start:"2027-01-04",days:10},{start:"2027-07-05",days:10}] });
+assert.strictEqual(semCampo.abonoPecuniario, undefined, "férias antigas sem campo funcionam");
+let stAbono = app.emptyState(config.area);
+stAbono.vacations.push(abonoVac);
+const abonoBackup = { app:"escala", area:config.area, version:2, state:JSON.parse(JSON.stringify(stAbono)) };
+const abonoOk = app.validateBackup(abonoBackup, config.area);
+assert.strictEqual(abonoOk.ok, true);
+assert.strictEqual(abonoOk.state.vacations[0].abonoPecuniario, true, "backup leva abono pecuniário");
+console.log(`OK testes 2.1.2 ${config.area}: abono pecuniário 10+10, campo no backup`);

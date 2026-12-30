@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.1.1";
+const APP_VERSION = "2.1.2";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -68,12 +68,19 @@ function normalizeVacation(v) {
     if (!periods.length) return null;
     const aq = Number.isInteger(Number(v.aquisitivo)) ? Number(v.aquisitivo)
       : parseDateStr(periods[0].start).y;
-    return { id: String(v.id), aquisitivo: aq, periods };
+    const out = { id: String(v.id), aquisitivo: aq, periods };
+    if (v.abonoPecuniario === true) out.abonoPecuniario = true;
+    return out;
   }
   if (parseDateStr(v.start) && parseDateStr(v.end) && v.start <= v.end)
     return { id: String(v.id), aquisitivo: parseDateStr(v.start).y,
       periods: [{ start: v.start, days: diffDays(v.start, v.end) + 1 }] };
   return null;
+}
+/* 10 + 10 dias = vendeu 10 (abono pecuniário), não é saldo faltando. */
+function isAbonoPecuniarioPeriods(periods) {
+  return Array.isArray(periods) && periods.length === 2 &&
+    periods.every(q => Number(q.days) === 10);
 }
 function vacationDaysTotal(v) {
   return (v.periods || []).reduce((sum, q) => sum + Number(q.days || 0), 0);
@@ -201,7 +208,7 @@ function deleteEntry(state, id) {
 }
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { APP_VERSION, statusForDate, diffDays, addDays, fmt, emptyState, normalizeState,
-    normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn,
+    normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
     workingTipologias, teamOnDay, remaining, usedAmount,
     balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
 }
@@ -212,6 +219,7 @@ const $ = s => document.querySelector(s);
 let state = loadState();
 let viewMonth = (() => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth() }; })();
 let holidays = {}; let deferredInstall = null; let lastFocus = null;
+let modalReturn = null; // volta à lista de observações na mesma posição
 
 function loadState() {
   try {
@@ -244,7 +252,8 @@ function showView(name) {
   if (name === "ferias") renderVacations();
   if (name === "observacoes") renderObservations();
   if (name === "config") renderConfig();
-  window.scrollTo(0, 0);
+  if (name === "observacoes") $("#view-observacoes").scrollTop = 0;
+  else window.scrollTo(0, 0);
 }
 
 /* ---------- Calendário ---------- */
@@ -327,6 +336,13 @@ function openModal(title, bodyHtml, fullscreen) {
 function closeModal() {
   $("#modal").classList.add("hidden");
   $("#modal").classList.remove("fullscreen");
+  if (modalReturn) {
+    const ret = modalReturn; modalReturn = null;
+    renderObservations();
+    const view = $("#view-observacoes");
+    view.scrollTop = ret.scroll;
+    return;
+  }
   if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
 function confirmModal(title, text, confirmLabel, onConfirm, danger) {
@@ -386,7 +402,11 @@ function openDayModal(ds) {
         <button type="button" class="btn-cancel" id="obs-cancel">Cancelar</button>
         <button type="button" class="primary-btn" id="obs-save">Salvar observação</button>
       </div>
+    </div>
+    <div class="modal-actions modal-close-bottom">
+      <button type="button" class="btn-cancel" id="day-close">Fechar</button>
     </div>`, true);
+  $("#day-close").onclick = closeModal;
   $("#obs-toggle").onclick = () => {
     const ed = $("#obs-editor");
     ed.classList.toggle("hidden");
@@ -594,19 +614,26 @@ function vacationLabel(v) {
     `${q.days} dia${q.days === 1 ? "" : "s"} a partir de ${fmtDate(q.start)}`).join(" + ");
 }
 function vacationSaldoText(v) {
-  const total = vacationDaysTotal(v), rest = 30 - total;
-  return `${total} de 30 dias marcados` +
-    (rest > 0 ? `, restam ${rest}` : rest === 0 ? ", completo" : `, ${-rest} acima dos 30`);
+  const total = vacationDaysTotal(v);
+  if (total > 30) return `⚠ ${total} dias marcados, acima dos 30.`;
+  return "";
 }
 function renderVacations() {
   const list = [...state.vacations].sort((a, b) =>
     a.aquisitivo - b.aquisitivo || a.periods[0].start.localeCompare(b.periods[0].start));
   $("#vacation-list").innerHTML = list.length ? list.map(v =>
-    `<li class="extrato-item"><div class="item-info"><strong>${esc(vacationLabel(v))}</strong>
-     <span>${v.periods.map(q => `${fmtDate(q.start)} a ${fmtDate(vacationPeriodEnd(q))}`).join(" · ")}<br>${esc(vacationSaldoText(v))}</span></div>
+    `<li class="extrato-item"><button type="button" class="vac-item-main" data-vac-go="${v.id}"
+       aria-label="Ver ${esc(vacationLabel(v))} na escala">
+     <strong>${esc(vacationLabel(v))}</strong>
+     <span>${v.periods.map(q => `${fmtDate(q.start)} a ${fmtDate(vacationPeriodEnd(q))}`).join(" · ")}</span>
+     ${v.abonoPecuniario ? `<span class="vac-abono-line"><strong>${v.periods.map(q => q.days).join(" + ")} dias · abono pecuniário</strong></span>` : ""}
+     ${vacationSaldoText(v) ? `<span class="vac-warning">${esc(vacationSaldoText(v))}</span>` : ""}
+     </button>
      <button type="button" class="icon-action" data-vac-edit="${v.id}" aria-label="Editar ${esc(vacationLabel(v))}" title="Editar férias">✏️</button>
      <button type="button" class="delete-btn" data-vac-del="${v.id}" aria-label="Excluir ${esc(vacationLabel(v))}" title="Excluir férias">🗑️</button></li>`).join("")
-    : `<li class="empty-state">Nenhuma férias cadastrada ainda.<br>Toque em “Adicionar férias” e informe o período aquisitivo e o(s) período(s).</li>`;
+    : `<li class="empty-state">Nenhuma férias cadastrada ainda.</li>`;
+  document.querySelectorAll("[data-vac-go]").forEach(btn =>
+    btn.onclick = () => goToVacationInCalendar(btn.dataset.vacGo));
   document.querySelectorAll("[data-vac-edit]").forEach(btn =>
     btn.onclick = () => openVacationModal(btn.dataset.vacEdit));
   document.querySelectorAll("[data-vac-del]").forEach(btn => btn.onclick = () => {
@@ -619,45 +646,52 @@ function renderVacations() {
       }, true);
   });
 }
-function openVacationModal(id) {
+async function goToVacationInCalendar(id) {
+  const v = state.vacations.find(x => x.id === id);
+  if (!v || !v.periods.length) return;
+  const start = v.periods[0].start, q = parseDateStr(start);
+  viewMonth = { y: q.y, m: q.m };
+  $("#date-input").value = start;
+  showView("escala");
+  await renderCalendar();
+  const cell = document.querySelector(`#days [data-date="${start}"]`);
+  if (cell) {
+    cell.classList.add("vac-highlight");
+    cell.scrollIntoView({ behavior: "smooth", block: "center" });
+    cell.focus({ preventScroll: true });
+    setTimeout(() => cell.classList.remove("vac-highlight"), 2600);
+  }
+}
+function openVacationModal(id, draft) {
   const v = id ? state.vacations.find(x => x.id === id) : null;
-  const p1 = v ? v.periods[0] : { start: "", days: "" };
-  const p2 = v && v.periods[1] ? v.periods[1] : { start: "", days: "" };
-  const aqPadrao = v ? v.aquisitivo : new Date().getFullYear() - 1;
+  const base = draft || v;
+  const p1 = base ? base.periods[0] : { start: "", days: "" };
+  const p2 = base && base.periods[1] ? base.periods[1] : { start: "", days: "" };
+  const aqPadrao = base ? base.aquisitivo : new Date().getFullYear() - 1;
   openModal(v ? "Editar férias" : "Adicionar férias", `
     <label class="form-label" for="vac-aquisitivo">Período aquisitivo (ano)</label>
     <input type="number" id="vac-aquisitivo" min="2000" max="2100" step="1" value="${aqPadrao}">
-    <p class="hint left">Ex.: férias tiradas em 2027 costumam ser do período aquisitivo de 2026.</p>
     <h4 class="vac-period-title">1º período</h4>
     <label class="form-label" for="vac-p1-start">Data de início</label>
     <input type="date" id="vac-p1-start" value="${p1.start}">
     <label class="form-label" for="vac-p1-days">Quantidade de dias</label>
     <input type="number" id="vac-p1-days" min="1" max="60" step="1" value="${p1.days}" placeholder="Ex.: 10">
-    <p class="hint left" id="vac-p1-end"></p>
     <h4 class="vac-period-title">2º período (opcional)</h4>
     <label class="form-label" for="vac-p2-start">Data de início</label>
     <input type="date" id="vac-p2-start" value="${p2.start}">
     <label class="form-label" for="vac-p2-days">Quantidade de dias</label>
     <input type="number" id="vac-p2-days" min="1" max="60" step="1" value="${p2.days}" placeholder="Ex.: 10, 20, 18, 12...">
-    <p class="hint left" id="vac-p2-end"></p>
-    <p class="vac-saldo" id="vac-saldo"></p>
+    <p class="vac-warning" id="vac-warning"></p>
     <div class="modal-actions"><button type="button" class="btn-cancel" id="m-cancel">Cancelar</button>
     <button type="button" class="primary-btn" id="vac-save">Salvar férias</button></div>`);
   const sync = () => {
     let total = 0;
     for (const n of [1, 2]) {
-      const start = $(`#vac-p${n}-start`).value;
       const days = Number($(`#vac-p${n}-days`).value);
-      const el = $(`#vac-p${n}-end`);
-      if (parseDateStr(start) && Number.isInteger(days) && days > 0) {
-        el.textContent = `Termina em ${fmtDate(addDays(start, days - 1))}.`;
-        total += days;
-      } else el.textContent = "";
+      if (Number.isInteger(days) && days > 0) total += days;
     }
-    const rest = 30 - total;
-    $("#vac-saldo").textContent = total
-      ? `${total} de 30 dias marcados` + (rest > 0 ? `, restam ${rest}.` : rest === 0 ? ", completo." : ` — atenção: ${-rest} dia(s) acima dos 30.`)
-      : "";
+    $("#vac-warning").textContent = total > 30
+      ? `⚠ ${total} dias marcados, acima dos 30.` : "";
   };
   for (const sel of ["#vac-p1-start", "#vac-p1-days", "#vac-p2-start", "#vac-p2-days"])
     $(sel).oninput = sync;
@@ -677,34 +711,45 @@ function openVacationModal(id) {
         return toast(`Informe início e quantidade de dias do ${n}º período.`);
       periods.push({ start, days });
     }
-    if (v) { v.aquisitivo = aquisitivo; v.periods = periods; }
-    else state.vacations.push({ id: uid(), aquisitivo, periods });
-    saveState(); closeModal(); renderVacations();
-    toast(`Férias ${aquisitivo} salvas: ${vacationSaldoText({ periods })}.`);
+    const persist = abonoPecuniario => {
+      if (v) {
+        v.aquisitivo = aquisitivo; v.periods = periods;
+        if (abonoPecuniario) v.abonoPecuniario = true; else delete v.abonoPecuniario;
+      } else {
+        const nova = { id: uid(), aquisitivo, periods };
+        if (abonoPecuniario) nova.abonoPecuniario = true;
+        state.vacations.push(nova);
+      }
+      saveState(); closeModal(); renderVacations();
+      toast(`Férias ${aquisitivo} salvas${abonoPecuniario ? " com abono pecuniário" : ""}.`);
+    };
+    if (isAbonoPecuniarioPeriods(periods) && !(v && v.abonoPecuniario)) {
+      openModal("Abono pecuniário", `
+        <p>Dois períodos de 10 dias. Confirma a aquisição do abono pecuniário?</p>
+        <div class="modal-actions">
+          <button type="button" class="btn-cancel" id="abono-back">Voltar</button>
+          <button type="button" class="primary-btn" id="abono-confirm">Confirmar</button>
+        </div>`);
+      $("#abono-back").onclick = () => openVacationModal(id, { aquisitivo, periods });
+      $("#abono-confirm").onclick = () => persist(true);
+      return;
+    }
+    persist(isAbonoPecuniarioPeriods(periods));
   };
 }
 
 /* ---------- Observações (resumo cronológico) ---------- */
 function renderObservations() {
   const all = Object.entries(state.observations).sort((a, b) => a[0].localeCompare(b[0]));
-  const monthSel = $("#obs-month-filter");
-  const current = monthSel.value;
-  const months = [...new Set(all.map(([ds]) => ds.slice(0, 7)))];
-  monthSel.innerHTML = `<option value="">Todos os meses</option>` + months.map(mk => {
-    const q = parseDateStr(mk + "-01");
-    return `<option value="${mk}">${MONTHS[q.m]} ${q.y}</option>`;
-  }).join("");
-  monthSel.value = months.includes(current) ? current : "";
   const term = ($("#obs-search").value || "").trim().toLowerCase();
   const filtered = all.filter(([ds, txt]) =>
-    (!monthSel.value || ds.startsWith(monthSel.value)) &&
-    (!term || txt.toLowerCase().includes(term)));
+    !term || txt.toLowerCase().includes(term));
   if (!all.length) {
     $("#obs-list").innerHTML = `<li class="empty-state">Nenhuma observação ainda.<br>Toque em um dia da escala e use “✏️ Inserir observação”.</li>`;
     return;
   }
   if (!filtered.length) {
-    $("#obs-list").innerHTML = `<li class="empty-state">Nenhuma observação encontrada para essa busca/filtro.</li>`;
+    $("#obs-list").innerHTML = `<li class="empty-state">Nenhuma observação encontrada para essa busca.</li>`;
     return;
   }
   let html = "", lastMonth = "";
@@ -720,7 +765,10 @@ function renderObservations() {
   }
   $("#obs-list").innerHTML = html;
   document.querySelectorAll("[data-obs-date]").forEach(btn =>
-    btn.onclick = () => openDayModal(btn.dataset.obsDate));
+    btn.onclick = () => {
+      modalReturn = { scroll: $("#view-observacoes").scrollTop };
+      openDayModal(btn.dataset.obsDate);
+    });
 }
 function renderTeam() {
   const insp = $("#team-inspetoria").value || inspetoriaAtual();
@@ -887,7 +935,7 @@ function init() {
   $("#default-tip").onchange = e => { state.settings.tipologia = e.target.value; saveState(); applySettings(); toast("Tipologia padrão salva."); };
   $("#btn-vacation-add").onclick = () => openVacationModal(null);
   $("#obs-search").oninput = renderObservations;
-  $("#obs-month-filter").onchange = renderObservations;
+  $("#obs-close").onclick = () => showView("menu");
   if (CONFIG.equipe) {
     $("#default-inspetoria").onchange = e => {
       state.settings.inspetoria = e.target.value; saveState();

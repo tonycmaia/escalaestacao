@@ -278,3 +278,13 @@ console.log(`OK testes 2.2.1 ${config.area}: dias fora do mês com cor clarinha 
   assert.strictEqual(semAviso.avisoAtalho, false);
 }
 console.log(`OK testes 2.2.2 ${config.area}: anti-loop de migração e troca de atalho`);
+
+// 2.2.3 matrícula: teclado alfanumérico (padrão 1950-X) e fora do modal do dia
+{
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
+  assert.ok(!src.includes('inputmode="numeric"'), "matrícula não abre só teclado numérico");
+  assert.ok(src.includes('autocapitalize="characters"'), "matrícula com letra maiúscula");
+  assert.ok(/function agentLabel\(m2\) \{\s*return m2\.name;/.test(src), "modal do dia lista só o nome, sem matrícula");
+  assert.ok(src.includes("Matrícula ${esc(m2.matricula)}"), "matrícula continua visível no modal do posto");
+}
+console.log(`OK testes 2.2.3 ${config.area}: matrícula alfanumérica e fora do modal do dia`);

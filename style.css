@@ -305,3 +305,8 @@ select,input[type=date],input[type=number],input[type=text],input[type=search]{m
   .consulta-date{display:none}
   .app-header{padding:5px 10px}.logo{width:30px;height:30px}
 }
+
+/* Botão Extrato ao lado do título da lista do saldo */
+.section-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.extrato-btn{flex:none;background:#fff;color:var(--primary-dark);border:1.5px solid var(--primary);border-radius:20px;padding:5px 14px;font-size:.85rem;font-weight:700;cursor:pointer}
+.extrato-btn:active{background:var(--primary);color:#fff}

@@ -288,3 +288,18 @@ console.log(`OK testes 2.2.2 ${config.area}: anti-loop de migração e troca de 
   assert.ok(src.includes("Matrícula ${esc(m2.matricula)}"), "matrícula continua visível no modal do posto");
 }
 console.log(`OK testes 2.2.3 ${config.area}: matrícula alfanumérica e fora do modal do dia`);
+
+// Extrato cronológico crescente, sem duplicidade de saldo zero
+{
+  const st2 = app.emptyState(config.area);
+  st2.entries.push(
+    { id: "u9", kind: "use", type: "Folga", creditId: "f9", amount: 1, date: "2027-01-10", createdAt: "2027-01-10" },
+    { id: "f9", kind: "credit", type: "Folga", amount: 1, date: "2026-12-01", createdAt: "2026-12-01" },
+    { id: "a9", kind: "credit", type: "Abono", amount: 5, year: 2027, date: null, createdAt: "2027-01-02" },
+    { id: "f8", kind: "credit", type: "Folga", amount: 1, date: "2027-01-10", createdAt: "2027-01-10" });
+  assert.deepStrictEqual(app.extratoEntries(st2).map(e => e.id), ["f9", "a9", "f8", "u9"],
+    "extrato do mais antigo ao mais recente, aquisição antes da utilização no mesmo dia");
+  assert.strictEqual(app.creditOriginLabel(st2.entries[1]), "Folga adquirida em 01/12/2026");
+  assert.strictEqual(app.creditOriginLabel(st2.entries[2]), "Abono 2027");
+  assert.ok(!app.creditOriginLabel(st2.entries[1]).includes("saldo"), "origem sem saldo zero");
+}

@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.2.3";
+const APP_VERSION = "2.2.4";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -201,6 +201,23 @@ function creditLabel(state, e) {
   const p = parseDateStr(e.date);
   return `${e.type} de ${String(p.d).padStart(2, "0")}/${String(p.m + 1).padStart(2, "0")}/${p.y} — saldo ${rest}`;
 }
+/* Extrato como acontecimentos em ordem cronológica crescente: uma linha por
+   aquisição e uma por utilização, sem repetir o crédito esgotado com saldo
+   zero. Data do evento (ano para abono/TRE), createdAt como desempate e
+   aquisição antes da utilização no mesmo dia. */
+function extratoEntries(state) {
+  const key = e => String(e.date || e.year || "");
+  return [...state.entries].sort((a, b) =>
+    key(a).localeCompare(key(b)) ||
+    String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+    ((a.kind === "use") - (b.kind === "use")));
+}
+/* Origem de uma utilização, sem saldo (o saldo fica nos cartões do topo). */
+function creditOriginLabel(e) {
+  if (e.type === "Abono" || e.type === "TRE") return `${e.type} ${e.year}`;
+  const p = parseDateStr(e.date);
+  return p ? `${e.type} adquirida em ${String(p.d).padStart(2, "0")}/${String(p.m + 1).padStart(2, "0")}/${p.y}` : e.type;
+}
 function abonoWarnings(state, today = todayStr()) {
   const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
   const warnings = [];
@@ -330,7 +347,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
     workingTipologias, teamOnDay, postoById, sortAgents, postoGroups,
     resolveSelection, selectionLabel, remaining, usedAmount,
-    balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
+    balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel, extratoEntries, creditOriginLabel };
 }
 
 if (typeof window !== "undefined") {
@@ -685,10 +702,10 @@ function entryTitle(e) {
 function entrySub(e) {
   if (e.kind === "use") {
     const c = state.entries.find(x => x.id === e.creditId);
-    return `Utilizada em ${fmtDate(e.date)}${c ? " · " + creditLabel(state, c) : ""}`;
+    return `Utilizada em ${fmtDate(e.date)}${c ? " · referente a " + creditOriginLabel(c) : ""}`;
   }
-  if (e.type === "Abono" || e.type === "TRE") return `Saldo restante: ${fmt(remaining(state, e))}`;
-  return `Adquirida em ${fmtDate(e.date)} · saldo restante: ${fmt(remaining(state, e))}`;
+  if (e.type === "Abono" || e.type === "TRE") return `Crédito do ano de ${e.year}`;
+  return `Adquirida em ${fmtDate(e.date)}`;
 }
 function renderSaldo() {
   const b = balances(state);
@@ -700,15 +717,11 @@ function renderSaldo() {
   const warn = $("#abono-warning");
   warn.classList.toggle("hidden", !w.length);
   warn.innerHTML = w.map(esc).join("<br>");
-  const sorted = [...state.entries].sort((a, b2) =>
-    String(b2.date || b2.year || "").localeCompare(String(a.date || a.year || "")) ||
-    String(b2.createdAt || "").localeCompare(String(a.createdAt || "")));
+  const sorted = extratoEntries(state);
   $("#extrato").innerHTML = sorted.length ? sorted.map(e => {
-    let badge;
-    if (e.kind === "use") badge = `<span class="badge used">Utilizada</span>`;
-    else if (remaining(state, e) === 0) badge = `<span class="badge used">Esgotada</span>`;
-    else if (usedAmount(state, e.id) > 0) badge = `<span class="badge partial">Parcial</span>`;
-    else badge = `<span class="badge">Disponível</span>`;
+    const badge = e.kind === "use"
+      ? `<span class="badge used">Utilizada</span>`
+      : `<span class="badge">Adquirida</span>`;
     return `<li class="extrato-item ${e.kind === "use" ? "use" : ""}">
       <div class="item-info"><strong>${esc(entryTitle(e))}</strong><span>${esc(entrySub(e))}</span></div>
       ${badge}

@@ -1,6 +1,6 @@
 "use strict";
 /* Base comum dos sistemas de escala. A configuração de cada área fica em config.js. */
-const APP_VERSION = "2.2.3";
+const APP_VERSION = "2.2.6";
 const CREDIT_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono", "TRE"];
 const HALF_TYPES = ["Folga", "Feriado", "Ponto Facultativo", "Abono"];
 
@@ -201,6 +201,35 @@ function creditLabel(state, e) {
   const p = parseDateStr(e.date);
   return `${e.type} de ${String(p.d).padStart(2, "0")}/${String(p.m + 1).padStart(2, "0")}/${p.y} — saldo ${rest}`;
 }
+/* Extrato em duas partes: em cima só os créditos ainda disponíveis
+   (saldo restante > 0, verdes), embaixo as utilizações (vermelhas).
+   Crédito totalmente utilizado sai da parte de cima e aparece só como
+   utilização embaixo; uso parcial mantém o crédito em cima com a
+   quantidade restante. Cada parte em ordem cronológica crescente. */
+function extratoEntries(state) {
+  const key = e => String(e.date || e.year || "");
+  const chrono = (a, b) => key(a).localeCompare(key(b)) ||
+    String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+  const disponiveis = state.entries
+    .filter(e => e.kind === "credit" && remaining(state, e) > 0).sort(chrono);
+  const utilizadas = state.entries.filter(e => e.kind === "use").sort(chrono);
+  return [...disponiveis, ...utilizadas];
+}
+/* Extrato completo (botão Extrato): todos os acontecimentos intercalados
+   em ordem cronológica crescente — folga que entra, folga que sai —,
+   inclusive créditos já totalmente utilizados. Somente leitura. */
+function extratoCompletoEntries(state) {
+  const key = e => String(e.date || e.year || "");
+  return [...state.entries].sort((a, b) => key(a).localeCompare(key(b)) ||
+    String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+    (a.kind === b.kind ? 0 : a.kind === "credit" ? -1 : 1));
+}
+/* Origem de uma utilização, sem saldo (o saldo fica nos cartões do topo). */
+function creditOriginLabel(e) {
+  if (e.type === "Abono" || e.type === "TRE") return `${e.type} ${e.year}`;
+  const p = parseDateStr(e.date);
+  return p ? `${e.type} adquirida em ${String(p.d).padStart(2, "0")}/${String(p.m + 1).padStart(2, "0")}/${p.y}` : e.type;
+}
 function abonoWarnings(state, today = todayStr()) {
   const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
   const warnings = [];
@@ -330,7 +359,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeVacation, vacationPeriodEnd, vacationDaysTotal, vacationOn, isAbonoPecuniarioPeriods,
     workingTipologias, teamOnDay, postoById, sortAgents, postoGroups,
     resolveSelection, selectionLabel, remaining, usedAmount,
-    balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel };
+    balances, abonoWarnings, validateBackup, migrateOld, deleteEntry, creditLabel, extratoEntries, extratoCompletoEntries, creditOriginLabel };
 }
 
 if (typeof window !== "undefined") {
@@ -676,19 +705,26 @@ function openFolgaModal(ds) {
 }
 
 /* ---------- Saldo / extrato ---------- */
-function entryTitle(e) {
+function entryTitle(e, quantidadeOriginal) {
   if (e.kind === "use") return `Utilização — ${e.type} (${fmt(e.amount)})`;
-  if (e.type === "Abono") return `Abono ${e.year} (${fmt(e.amount)})`;
-  if (e.type === "TRE") return `TRE ${e.year} (${fmt(e.amount)})`;
-  return `${e.type} adquirida (${fmt(e.amount)})`;
+  const q = quantidadeOriginal ? e.amount : remaining(state, e);
+  if (e.type === "Abono") return `Abono ${e.year} (${fmt(q)})`;
+  if (e.type === "TRE") return `TRE ${e.year} (${fmt(q)})`;
+  return `${e.type} adquirida (${fmt(q)})`;
+}
+function entryBadge(e) {
+  if (e.kind === "use") return `<span class="badge used">Utilizada</span>`;
+  if (usedAmount(state, e.id) > 0 && remaining(state, e) > 0)
+    return `<span class="badge partial">Adquirida</span>`;
+  return `<span class="badge">Adquirida</span>`;
 }
 function entrySub(e) {
   if (e.kind === "use") {
     const c = state.entries.find(x => x.id === e.creditId);
-    return `Utilizada em ${fmtDate(e.date)}${c ? " · " + creditLabel(state, c) : ""}`;
+    return `Utilizada em ${fmtDate(e.date)}${c ? " · referente a " + creditOriginLabel(c) : ""}`;
   }
-  if (e.type === "Abono" || e.type === "TRE") return `Saldo restante: ${fmt(remaining(state, e))}`;
-  return `Adquirida em ${fmtDate(e.date)} · saldo restante: ${fmt(remaining(state, e))}`;
+  if (e.type === "Abono" || e.type === "TRE") return `Crédito do ano de ${e.year}`;
+  return `Adquirida em ${fmtDate(e.date)}`;
 }
 function renderSaldo() {
   const b = balances(state);
@@ -700,15 +736,9 @@ function renderSaldo() {
   const warn = $("#abono-warning");
   warn.classList.toggle("hidden", !w.length);
   warn.innerHTML = w.map(esc).join("<br>");
-  const sorted = [...state.entries].sort((a, b2) =>
-    String(b2.date || b2.year || "").localeCompare(String(a.date || a.year || "")) ||
-    String(b2.createdAt || "").localeCompare(String(a.createdAt || "")));
+  const sorted = extratoEntries(state);
   $("#extrato").innerHTML = sorted.length ? sorted.map(e => {
-    let badge;
-    if (e.kind === "use") badge = `<span class="badge used">Utilizada</span>`;
-    else if (remaining(state, e) === 0) badge = `<span class="badge used">Esgotada</span>`;
-    else if (usedAmount(state, e.id) > 0) badge = `<span class="badge partial">Parcial</span>`;
-    else badge = `<span class="badge">Disponível</span>`;
+    const badge = entryBadge(e);
     return `<li class="extrato-item ${e.kind === "use" ? "use" : ""}">
       <div class="item-info"><strong>${esc(entryTitle(e))}</strong><span>${esc(entrySub(e))}</span></div>
       ${badge}
@@ -725,6 +755,20 @@ function renderSaldo() {
         saveState(); renderSaldo(); toast("Lançamento apagado. Saldo recalculado.");
       }, true);
   });
+}
+function openExtratoModal() {
+  const itens = extratoCompletoEntries(state);
+  const lista = itens.length ? `<ul class="extrato-list notranslate" translate="no">${itens.map(e => `
+    <li class="extrato-item ${e.kind === "use" ? "use" : ""}">
+      <div class="item-info"><strong>${esc(entryTitle(e, true))}</strong><span>${esc(entrySub(e))}</span></div>
+      ${entryBadge(e)}
+    </li>`).join("")}</ul>`
+    : `<p class="empty-state">Nenhuma movimentação ainda.</p>`;
+  openModal("Extrato", lista + `
+    <div class="modal-actions modal-close-bottom">
+      <button type="button" class="btn-cancel" id="extrato-close">Fechar</button>
+    </div>`, true);
+  $("#extrato-close").onclick = closeModal;
 }
 function openAbonoModal() {
   const year = new Date().getFullYear();
@@ -1213,6 +1257,7 @@ function init() {
   };
   $("#days").onclick = e => { const b = e.target.closest("[data-date]"); if (b) openDayModal(b.dataset.date); };
   $("#btn-abono").onclick = openAbonoModal;
+  $("#btn-extrato").onclick = openExtratoModal;
   $("#btn-tre").onclick = openTreModal;
   $("#modal-close").onclick = closeModal;
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });

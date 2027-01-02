@@ -288,3 +288,31 @@ console.log(`OK testes 2.2.2 ${config.area}: anti-loop de migração e troca de 
   assert.ok(src.includes("Matrícula ${esc(m2.matricula)}"), "matrícula continua visível no modal do posto");
 }
 console.log(`OK testes 2.2.3 ${config.area}: matrícula alfanumérica e fora do modal do dia`);
+
+// Extrato: disponíveis em cima, utilizações embaixo, sem crédito esgotado
+{
+  const st2 = app.emptyState(config.area);
+  st2.entries.push(
+    { id: "u9", kind: "use", type: "Folga", creditId: "f9", amount: 1, date: "2027-01-10", createdAt: "2027-01-10" },
+    { id: "f9", kind: "credit", type: "Folga", amount: 1, date: "2026-12-01", createdAt: "2026-12-01" },
+    { id: "a9", kind: "credit", type: "Abono", amount: 5, year: 2027, date: null, createdAt: "2027-01-02" },
+    { id: "f8", kind: "credit", type: "Folga", amount: 1, date: "2027-01-10", createdAt: "2027-01-10" });
+  assert.deepStrictEqual(app.extratoEntries(st2).map(e => e.id), ["a9", "f8", "u9"],
+    "crédito totalmente utilizado sai dos adquiridos e fica só como utilização embaixo");
+  // Uso parcial: crédito continua em cima com o restante; parte usada vai para baixo
+  st2.entries.push(
+    { id: "fp", kind: "credit", type: "Feriado", amount: 1, date: "2026-11-02", createdAt: "2026-11-02" },
+    { id: "up", kind: "use", type: "Feriado", creditId: "fp", amount: 0.5, date: "2027-01-05", createdAt: "2027-01-05" });
+  assert.deepStrictEqual(app.extratoEntries(st2).map(e => e.id), ["fp", "a9", "f8", "up", "u9"],
+    "disponíveis cronológicos em cima (incl. parcial), utilizações cronológicas embaixo");
+  assert.strictEqual(app.remaining(st2, st2.entries.find(e => e.id === "fp")), 0.5,
+    "parcial mostra quantidade restante disponível");
+  assert.strictEqual(app.creditOriginLabel(st2.entries[1]), "Folga adquirida em 01/12/2026");
+  assert.strictEqual(app.creditOriginLabel(st2.entries[2]), "Abono 2027");
+  assert.ok(!app.creditOriginLabel(st2.entries[1]).includes("saldo"), "origem sem saldo zero");
+  // Extrato completo: tudo intercalado em ordem cronológica, inclusive
+  // o crédito esgotado (f9) na data da aquisição e a utilização (u9) na dela
+  assert.deepStrictEqual(app.extratoCompletoEntries(st2).map(e => e.id),
+    ["fp", "f9", "a9", "up", "f8", "u9"],
+    "extrato completo cronológico: entra, sai, uma seguida da outra");
+}
